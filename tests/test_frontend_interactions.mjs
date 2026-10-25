@@ -62,6 +62,55 @@ function loadFunction(start,end,context) {
 function baseState(extra={}) {
   return {access:'owner',stage:'participants',paused:true,question:'A real question?',roles:[{id:'one',name:'Alex'}],messages:[],draftAttachments:[],pendingUserMessages:[],unsavedMessageIds:new Set(),composeDraft:'',sessionId:'session',saveTimer:null,discussionLoopVersion:0,...extra};
 }
+
+function messageRenderer({ viewerId, access = 'owner', readOnly = false, messages = [] }) {
+  const state = baseState({ access, readOnly, messages, authors: {
+    host: { name: 'Sam' }, member: { name: 'Sam' }, other: { name: 'Sam' },
+  } });
+  const context = { state, esc: String, icon: () => '', avatar: () => '<span class="initial-avatar"></span>',
+    agentName: role => role.name + '.ai', renderCitedText: body => body,
+    workspace: { profile: () => ({ id: viewerId, name: 'Sam' }), renderAttachments: () => '' } };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function isOwnHumanMessage('), source.indexOf('function mentionChoices('))
+    + ';globalThis.savedMessage=renderMessage;globalThis.pendingMessage=renderPendingChatMessage;', context);
+  return { state, saved: context.savedMessage, pending: context.pendingMessage };
+}
+const isRightAligned = markup => /^<li class="([^"]+)"/.exec(markup)[1].split(' ').includes('message-user');
+
+test('each person sees only their own human messages on the right, independently of room role or duplicate names', () => {
+  const messages = ['host', 'member', 'other'].map(authorId => ({ id: authorId, kind: 'user', authorId, body: 'My view.' }));
+  messages.push({ id: 'ai', kind: 'participant', roleId: 'one', authorId: 'host', body: 'An AI view.' });
+  for (const [viewerId, access] of [['host', 'owner'], ['member', 'member'], ['other', 'member']]) {
+    const renderer = messageRenderer({ viewerId, access, messages });
+    assert.deepEqual(messages.map(message => isRightAligned(renderer.saved(message))),
+      messages.map(message => message.kind === 'user' && message.authorId === viewerId));
+  }
+});
+
+test('older solo messages remain on the right for their owner, without claiming unattributed messages for other viewers', () => {
+  const legacy = { id: 'old', kind: 'user', body: 'An earlier message.' };
+  for (const [viewerId, access, readOnly, expected] of [
+    ['host', 'owner', false, true], ['member', 'member', false, false],
+    ['host', 'viewer', true, false], [undefined, 'viewer', true, false],
+  ]) {
+    const renderer = messageRenderer({ viewerId, access, readOnly, messages: [legacy] });
+    assert.equal(isRightAligned(renderer.saved(legacy)), expected);
+  }
+  const explicit = { ...legacy, authorId: 'host' };
+  assert.equal(isRightAligned(messageRenderer({ viewerId: 'host', access: 'viewer', readOnly: true }).saved(explicit)), true);
+});
+
+test('private pending messages and their saved form stay on the same right side', () => {
+  const pending = { id: 'pending', body: 'Still saving.' };
+  const renderer = messageRenderer({ viewerId: 'host' });
+  renderer.state.unsavedMessageIds.add(pending.id);
+  assert.equal(isRightAligned(renderer.pending(pending)), true);
+  assert.ok(renderer.pending(pending).includes('Saving…'));
+  renderer.state.unsavedMessageIds.clear();
+  assert.equal(isRightAligned(renderer.saved({ ...pending, kind: 'user' })), true);
+  assert.equal(isRightAligned(renderer.saved({ ...pending, kind: 'user', authorId: 'host' })), true);
+});
+
 test('starting from setup clears a stale pause and starts the first reply immediately', async () => {
   const state=baseState(); const calls=[];
   const context={state,workspace:{ensureReplyAvailable:async()=>true},showReplyError:assert.fail,render:()=>{},window:{history:{pushState:()=>{}}},stageUrl:()=>'/debate',nextReplyForSavedConversation:()=>({roleId:null,initial:true}),ensureDiscussionLoop:reply=>calls.push(reply)};

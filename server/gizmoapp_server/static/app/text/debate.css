@@ -127,6 +127,9 @@ textarea { resize: none; }
 .message-copy p { max-width: 75ch; }
 .message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-user { align-self: flex-end; max-width: 88%; text-align: right; padding-right: 0; }
+.message-human.message-user { flex-direction: row-reverse; }
+.message-user .message-meta { justify-content: flex-end; }
+.message-human:not(.message-user) .message-attachments { justify-content: flex-start; }
 .user-bubble { background: transparent; border: 0; border-radius: 0; padding: 0; }
 .user-meta { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: 6px; }
 .message-author { color: var(--muted); font-size: 12px; }

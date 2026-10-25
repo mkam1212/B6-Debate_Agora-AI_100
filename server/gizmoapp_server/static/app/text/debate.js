@@ -743,6 +743,14 @@ function renderParticipants() {
   </section>`;
 }
 
+function isOwnHumanMessage(message) {
+  const userId = workspace.profile()?.id;
+  if (!userId) return false;
+  if (message.authorId) return message.authorId === userId;
+  // Older solo messages and the private send queue predate author IDs.
+  return state.access === "owner" && !state.readOnly;
+}
+
 function humanMessageAuthor(message) {
   return state.authors[message.authorId] || (message.authorName
     ? { name: message.authorName, avatarColor: message.authorColor }
@@ -756,7 +764,7 @@ function renderMessage(message) {
       ? `<span class="message-save-status" data-message-save-id="${esc(message.id)}">${state.saveFailed ? "Not saved" : "Saving…"}</span>`
       : "";
     const author = humanMessageAuthor(message);
-    return `<li class="message message-participant message-human">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
+    return `<li class="message message-participant message-human${isOwnHumanMessage(message) ? " message-user" : ""}">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
   }
   const role = state.roles.find(item => item.id === message.roleId) || { name: "Former agent" };
   return `<li class="message message-participant">${avatar(role, state.roles.indexOf(role))}<div class="message-copy"><div class="message-meta"><strong>${esc(agentName(role))}</strong></div><p>${renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
@@ -781,7 +789,7 @@ function renderPendingChatMessage(message) {
     ? `<span class="message-save-status" data-message-save-id="${esc(message.id)}">${state.saveFailed ? "Not saved" : "Saving…"}</span>`
     : "";
   const author = humanMessageAuthor(message);
-  return `<li class="message message-participant message-human">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}</div></li>`;
+  return `<li class="message message-participant message-human${isOwnHumanMessage(message) ? " message-user" : ""}">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}</div></li>`;
 }
 
 function mentionChoices() {
