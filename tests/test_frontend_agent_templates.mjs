@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_TEMPLATES, templateAgent, generatedAgent, createAgentTemplateDraft } from '../server/gizmoapp_server/static/app/text/agent-templates.js';
+import { AGENT_TEMPLATES, templateAgent, generatedAgent, createAgentTemplateDraft, normalizedVoice, editedVoice } from '../server/gizmoapp_server/static/app/text/agent-templates.js';
 
 test('templates cover the five role types and fit the agent editor limits', () => {
   assert.deepEqual(AGENT_TEMPLATES.map(item => item.identity), ['Analyst', 'Challenger', 'Synthesizer', 'Builder', 'Skeptic']);
@@ -113,4 +113,52 @@ test('generation failure uses the selected local template and preserves concurre
   assert.equal(draft.state.roleType, 'Skeptic');
   assert.match(draft.state.description, /Starter template used/);
   assert.equal(draft.state.busy, false);
+});
+
+const voice = {description:'Short questions, dry little comparisons.', examples:["Who is picking up that bill?", "That is a very expensive maybe."]};
+test('generated speaking profiles survive selection without sharing mutable example arrays', async () => {
+  const result = generatedAgent({...generated, voice});
+  assert.deepEqual(result.voice,voice);
+  result.voice.examples.push('Changed locally');
+  assert.equal(voice.examples.length,2);
+  const {draft,fields} = draftFixture(async()=>({...generated,voice}));
+  await draft.select(skeptic);
+  assert.deepEqual(fields.voice,voice);
+});
+test('typing a voice during generation, even back to blank, survives the delayed result', async () => {
+  let finish;
+  const {draft,fields}=draftFixture(()=>new Promise(resolve=>{finish=resolve;}));
+  fields.voiceDescription='';
+  const pending=draft.select(skeptic);
+  fields.voiceDescription='My own voice'; draft.edit('voiceDescription'); fields.voiceDescription='';
+  finish({...generated,voice}); await pending;
+  assert.equal(fields.voiceDescription,'');
+  assert.equal(fields.voice,undefined);
+  assert.equal(fields.name,'Priya 2');
+});
+test('a closed editor cannot receive a late speaking profile',async()=>{
+  let finish;
+  const {draft,fields}=draftFixture(()=>new Promise(resolve=>{finish=resolve;}));
+  const pending=draft.select(skeptic); draft.dispose(); finish({...generated,voice}); await pending;
+  assert.equal(fields.voice,undefined);
+});
+test('a fallback for a different approach drops the previous generated voice',async()=>{
+  let calls=0;
+  const {draft,fields}=draftFixture(async()=>{
+    if (++calls===1) return {...generated,voice};
+    throw new Error('fixture unavailable');
+  });
+  await draft.select(skeptic); assert.deepEqual(fields.voice,voice);
+  await draft.select(AGENT_TEMPLATES[0]);
+  assert.equal(fields.name,AGENT_TEMPLATES[0].name);
+  assert.equal(fields.voice,null);
+});
+test('editing a speaking manner drops examples for the old voice; clearing removes it',()=>{
+  assert.deepEqual(editedVoice(voice.description,voice),voice);
+  assert.deepEqual(editedVoice('Serious, plain and direct.',voice),{description:'Serious, plain and direct.',examples:[]});
+  assert.equal(editedVoice('   ',voice),null);
+  assert.deepEqual(editedVoice('Legacy voice',{description:'Legacy voice'}),{description:'Legacy voice',examples:[]});
+  assert.equal(normalizedVoice({...voice,unexpected:'x'}),null);
+  assert.equal(normalizedVoice({...voice,examples:['Same','same']}),null);
+  assert.equal(generatedAgent({...generated,voice:{...voice,description:7}}),null);
 });

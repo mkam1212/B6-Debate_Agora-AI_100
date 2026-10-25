@@ -85,6 +85,18 @@ class AgentToolsTests(unittest.TestCase):
         self.assertEqual(final['citations'][0]['sourceId'], source['source_id'])
         self.assertIn('untrusted response excerpts', self.arguments['input'][1]['content'])
 
+    def test_speaker_model_and_voice_survive_tools_and_an_outage(self):
+        self.app.config['DEBATE_SPEAKER_MODEL']='gpt-4.1'
+        messages=[{'role':'system','content':'YOUR VOICE: Dry, short questions.'},{'role':'user','content':'Find the docs.'}]
+        with self.native(self.searched_stream()): list(agent_tools.stream_reply(self.session,messages))
+        self.assertEqual(self.arguments['model'],'gpt-4.1')
+        self.assertNotIn('reasoning',self.arguments)
+        self.assertEqual(self.arguments['input'][0],messages[0])
+        with patch.object(llm,'_get_client',side_effect=RuntimeError('fixture outage')),patch.object(llm,'stream_chat',return_value=iter(['Couldn’t check that online.'])) as fallback:
+            list(agent_tools.stream_reply(self.session,messages))
+        self.assertEqual(fallback.call_args.kwargs['model'],'gpt-4.1')
+        self.assertEqual(fallback.call_args.args[0][0],messages[0])
+
     def test_no_web_instruction_overrides_time_sensitive_search_and_new_requests_get_fresh_lookup(self):
         session = {**self.session, 'messages':[{'kind':'user','id':'m1','body':'不要联网，只分析我提供的资料'}]}
         self.assertEqual(agent_tools.search_policy(session, []), 'none')

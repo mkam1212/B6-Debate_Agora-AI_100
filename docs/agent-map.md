@@ -4,12 +4,26 @@
 - `config.py`, `db.py`: environment settings, schema migrations and backups.
 - `account_api.py`, `account_usage.py`, `account_invites.py`: authentication,
   allowance accounting, reviews and invitation delivery.
-- `debate_api.py`, `debate_chat.py`, `debate_rounds.py`: streamed conversations,
-  speaker coordination, bounded rounds and summaries.
+- `debate_api.py`, `debate_chat.py`, `debate_rounds.py`: streamed replies,
+  continuous discussion and summaries. Keep role instructions and source attribution.
 - `debate_replies.py`: atomically save completed replies and usage; preserve
   paid replies when rebasing draft saves.
+- `debate_director.py`, `debate_speech.py`: persistent stance/issue memory,
+  validated turn plans and spoken delivery. Migration 20 stores completion state;
+  quiet outcomes save summaries and refund holds. New input reopens discussion.
+  Production enables it; provider fixtures opt in with `DEBATE_DIRECTOR_ENABLED=True`.
+- `debate_roles.py`, `debate_voice.py`: generated speaking profiles, saved separately
+  from viewpoints; `llm.py` supports optional role/speaker model settings.
 - `session_access.py`, `attachments.py`, `agent_tools.py`: private histories,
   revocable viewing links, file ownership, retention and real web citations.
+- `collaboration.py`, `conversation_invites.py`: accepted membership, recipient-bound
+  invitation links, append-only human messages, private drafts and per-person filing.
+  Shared replies always charge the host; the active controller drives streaming.
+  Reservations retain the requester separately for cancellation and access checks.
+- `turn_decisions.py`: a persisted, uncharged LLM gate after human-directed mentions.
+  It selects wait or one agent; stale decisions cannot restart a changed or paused room.
+- `static/app/text/collaboration.js`, `sharing.js`, `collaboration.css`: live shared
+  turns, invitation acceptance, host controls and the unified sharing surface.
 - `session_folders.py`, `static/app/text/folders.js`, `folders.css`: private
   conversation filing, folder management and independently paged sidebar lists.
   Filing is separate from conversation revisions and never shares AI context.

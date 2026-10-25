@@ -60,7 +60,7 @@ function loadFunction(start,end,context) {
   return context.run;
 }
 function baseState(extra={}) {
-  return {stage:'participants',paused:true,question:'A real question?',roles:[{id:'one',name:'Alex'}],messages:[],draftAttachments:[],pendingUserMessages:[],unsavedMessageIds:new Set(),composeDraft:'',sessionId:'session',saveTimer:null,discussionLoopVersion:0,...extra};
+  return {access:'owner',stage:'participants',paused:true,question:'A real question?',roles:[{id:'one',name:'Alex'}],messages:[],draftAttachments:[],pendingUserMessages:[],unsavedMessageIds:new Set(),composeDraft:'',sessionId:'session',saveTimer:null,discussionLoopVersion:0,...extra};
 }
 test('starting from setup clears a stale pause and starts the first reply immediately', async () => {
   const state=baseState(); const calls=[];
@@ -172,4 +172,54 @@ test('an agent editor defers the next turn until it closes and then continues wi
   closeEditor();await task;
   assert.deepEqual(calls,['one']);
   assert.equal(state.paused,false);
+});
+
+function directedReplyHarness({ lost = false } = {}) {
+  const state=baseState({stage:'debate',paused:false,replySequence:0,roleEditVersion:0,sessionRevisions:new Map(),summaryText:'',summaryDirty:true});
+  const outcome={state:'converged'}, summary={summary:'They chose to wait.',isStale:false,summarizedMessageCount:2,sourceRevision:4};
+  let saves=0;
+  const context={state,AbortController,MAX_CHAT_MESSAGES:100,ROLE_REPLY_TIMEOUT_MS:10000,
+    workspace:{ensureReplyAvailable:async()=>true,refreshUsage:async()=>{}},
+    render:()=>{},showReplyError:assert.fail,saveSessionNow:async()=>{saves++;return true;},
+    roleReplyIsCurrent:()=>true,roleReplyStreamApi:id=>id,jsonOptions:()=>({}),sessionApi:id=>id,
+    requestEventStream:async(path,options,receive)=>{
+      if(lost) throw new Error('connection ended after server saved outcome');
+      await receive({type:'settled',discussion:outcome,revision:4,summary,remaining:9});
+    },requestJson:async()=>({session:{messages:[],discussion:outcome,revision:4,summary}})};
+  const run=loadFunction('async function requestRoleReply(','function discussionIsQuiet()',context);
+  return {state,run,saves:()=>saves};
+}
+test('a natural outcome stops the loop without appending a fake reply or saving a paid message',async()=>{
+  const h=directedReplyHarness(); assert.equal(await h.run(null),false);
+  assert.equal(h.state.messages.length,0); assert.equal(h.state.discussion.state,'converged');
+  assert.equal(h.state.paused,false); assert.equal(h.state.replyPending,false);
+  assert.equal(h.state.summaryText,'They chose to wait.'); assert.equal(h.saves(),1);
+});
+test('a lost natural-outcome receipt recovers the durable status and summary without retrying speech',async()=>{
+  const h=directedReplyHarness({lost:true}); assert.equal(await h.run(null),false);
+  assert.equal(h.state.discussion.state,'converged'); assert.equal(h.state.summaryText,'They chose to wait.');
+  assert.equal(h.state.replyError,false); assert.equal(h.state.messages.length,0);
+});
+test('a saved director summary can open even when the useful exchange needed fewer than three replies',()=>{
+  const state=baseState({savedParticipantReplyCount:2,summaryText:'Useful conclusion',summaryLoading:false});
+  const disabled=loadFunction('function summaryActionDisabled()','function summaryRequestIsCurrent(',{state,summaryDialog:{}});
+  assert.equal(disabled(),false); state.summaryText=''; assert.equal(disabled(),true);
+});
+test('quiet conversation state suppresses automatic turns without becoming manual pause',()=>{
+  const state=baseState({stage:'debate',debateStarted:true,paused:false,discussion:{state:'stalled'},discussionLoopVersion:3});
+  const context={state}; vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function discussionIsQuiet()'),source.indexOf('async function runDiscussionLoop('))+';globalThis.run=discussionLoopIsCurrent;',context);
+  assert.equal(context.run(3),false);
+});
+
+test('a newer queued message superseding planning continues the loop without asking for Retry',async()=>{
+  const state=baseState({stage:'debate',paused:false,replySequence:0,roleEditVersion:0,sessionRevisions:new Map(),pendingUserMessages:[{id:'queued',body:'New fact'}]});
+  const error=Object.assign(new Error('The conversation changed'),{status:409});
+  const context={state,AbortController,MAX_CHAT_MESSAGES:100,ROLE_REPLY_TIMEOUT_MS:10000,
+    workspace:{ensureReplyAvailable:async()=>true,refreshUsage:async()=>{}},render:()=>{},showReplyError:assert.fail,
+    saveSessionNow:async()=>true,roleReplyIsCurrent:()=>true,roleReplyStreamApi:id=>id,jsonOptions:()=>({}),sessionApi:id=>id,
+    requestEventStream:async()=>{throw error;},requestJson:async()=>({session:{question:state.question,participants:state.roles,messages:[],paused:false,pendingUserMessages:state.pendingUserMessages,revision:5,discussion:{state:'active'}}})};
+  const run=loadFunction('async function requestRoleReply(','function discussionIsQuiet()',context);
+  assert.equal(await run(null),true); assert.equal(state.replyError,false);assert.equal(state.pendingUserMessages.length,1);
+  assert.equal(state.sessionRevisions.get('session'),5);assert.equal(state.discussion,null);
 });

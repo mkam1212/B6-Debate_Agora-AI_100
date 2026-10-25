@@ -15,10 +15,47 @@ class CourseLLMTests(unittest.TestCase):
         llm._client = None
         llm._client_signature = None
 
+    def test_stage_overrides_reach_json_and_stream_without_changing_default(self):
+        client=Mock(); client.base_url='https://api.openai.com/v1/'
+        completion=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Hello'),finish_reason='stop')])
+        chunks=[SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content='Hi'),finish_reason='stop')])]
+        client.chat.completions.create.side_effect=[completion,iter(chunks),completion]
+        environment={'GIZMO_LLM_API_KEY':'test-key','GIZMO_LLM_BASE_URL':'https://api.openai.com/v1','GIZMO_LLM_MODEL':'default-fixture',
+                     'DEBATE_ROLE_MODEL':'roles-fixture','DEBATE_SPEAKER_MODEL':'speech-fixture'}
+        with patch.dict(os.environ,environment,clear=True),patch.object(llm,'OpenAI',Mock(return_value=client)):
+            llm.chat([{'role':'user','content':'Hello'}],**llm.stage_model_options('role'))
+            self.assertEqual(list(llm.stream_chat([{'role':'user','content':'Hi'}],**llm.stage_model_options('speaker'))),['Hi'])
+            llm.chat([{'role':'user','content':'Default'}])
+            self.assertEqual(llm.model_name(),'default-fixture')
+        self.assertEqual([call.kwargs['model'] for call in client.chat.completions.create.call_args_list],
+                         ['roles-fixture','speech-fixture','default-fixture'])
+        with patch.dict(os.environ,{'DEBATE_ROLE_MODEL':'','DEBATE_SPEAKER_MODEL':''},clear=True):
+            self.assertEqual(llm.stage_model_options('role'),{})
+            self.assertEqual(llm.stage_model_options('speaker'),{})
+
+    def test_director_response_schema_reaches_the_provider(self):
+        client = Mock()
+        client.base_url = 'https://api.openai.com/v1/'
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{}'),finish_reason='stop')])
+        environment={'GIZMO_LLM_API_KEY':'test-key','GIZMO_LLM_BASE_URL':'https://api.openai.com/v1','GIZMO_LLM_MODEL':'gpt-6-luna'}
+        schema={'type':'json_schema','json_schema':{'name':'fixture','strict':True,'schema':{'type':'object','properties':{},'required':[],'additionalProperties':False}}}
+        with patch.dict(os.environ,environment,clear=True),patch.object(llm,'OpenAI',Mock(return_value=client)):
+            llm.chat([{'role':'user','content':'Return the fixture object.'}],response_format=schema)
+        self.assertEqual(client.chat.completions.create.call_args.kwargs['response_format'],schema)
+
     def test_missing_gateway_or_model_fails_closed(self):
         with patch.dict(os.environ, {"GIZMO_LLM_API_KEY": "test-key"}, clear=True), patch.object(llm, "OpenAI", Mock()):
             with self.assertRaisesRegex(llm.CourseLLMError, "GIZMO_LLM_BASE_URL"):
                 llm.ask("hello")
+
+    def test_nonreasoning_speaker_does_not_make_a_rejected_effort_request_first(self):
+        client=Mock(); client.base_url='https://api.openai.com/v1/'
+        client.chat.completions.create.return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Hi'),finish_reason='stop')])
+        with patch.object(llm,'_get_client',return_value=client):
+            llm.chat([{'role':'user','content':'Hi'}],model='gpt-4.1')
+        self.assertEqual(client.chat.completions.create.call_count,1)
+        self.assertNotIn('reasoning_effort',client.chat.completions.create.call_args.kwargs)
 
     def test_model_settings_are_read_from_backend_app_config(self):
         app = Flask(__name__)

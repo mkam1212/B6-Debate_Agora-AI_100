@@ -1,4 +1,4 @@
-"""Bounded discussion rounds, derived from saved dialogue rather than browser timers."""
+"""Discussion phases derived from saved dialogue, without automatic turn limits."""
 
 from __future__ import annotations
 
@@ -15,18 +15,20 @@ def round_context(session: dict[str, Any]) -> dict[str, Any]:
             start = index + 1
     turns = [m for m in messages[start:] if m.get("kind") == "participant"]
     participants = session.get("participants", [])
-    closing_turns = min(4, max(1, len(participants)))
-    limit = min(12, max(6, len(participants) * 3))
-    closing_at = limit - closing_turns
+    checkpoint = min(12, max(6, len(participants) * 3))
+    closing_turns = min(2, max(1, len(participants)))
+    closing_at = checkpoint - closing_turns
     count = len(turns)
+    cycle_count = count % checkpoint
+    cycle_turns = turns[count - cycle_count:] if cycle_count else []
     has_prior_reply = any(m.get("kind") == "participant" for m in messages[:start])
-    phase = "closing" if count >= closing_at else "opening" if count == 0 and not has_prior_reply else "debate"
+    phase = "closing" if cycle_count >= closing_at else "opening" if count == 0 and not has_prior_reply else "debate"
     return {
         "phase": phase,
         "replyNumber": count + 1,
-        "replyLimit": limit,
-        "finalReply": count + 1 >= limit,
-        "closingSpeakerIds": [m.get("roleId") for m in turns[closing_at:]],
+        "replyLimit": None,
+        "finalReply": False,
+        "closingSpeakerIds": [m.get("roleId") for m in cycle_turns[closing_at:]],
         "continuedRound": start > 0,
         "turns": turns,
     }
@@ -36,18 +38,22 @@ def round_guidance(session: dict[str, Any]) -> str:
     context = round_context(session)
     if context["phase"] == "closing":
         return (
-            "This round is closing. Respond to the strongest objection to YOUR actual earlier position. "
-            "Say plainly what you now accept, would change, or still reject, and give the one reason that matters. "
-            "A partial concession is welcome; honest unresolved disagreement is welcome. Do not invent a past stance, "
-            "agreement, evidence or a winner. Do not add a new policy, research task, checklist or side issue. "
-            "The app will summarize after the closing replies; do not write the group summary yourself."
+            "Check whether an actual objection to YOUR earlier position has been answered, without ending the discussion. "
+            "This is a reflection checkpoint, not a scheduled concession. If your reason still holds, explain the "
+            "unanswered gap; if it was answered, show how that changes your judgment. Accepting part does not settle "
+            "a different remaining objection. If no one challenged your view, do not invent a challenge: pick up a "
+            "genuinely unresolved point. Skip a recap, approval phrase or closing speech. Do not invent a past stance, "
+            "agreement, evidence or winner, repeat an answered objection, or add an unrelated hurdle. "
+            "The app updates a summary in the background; keep speaking naturally instead of announcing an ending."
         )
     if context["phase"] == "opening":
-        return "Take a clear, concrete position on the question, with one everyday example. Leave a claim the others can test."
+        return "Say what you would choose and give one concrete reason. Start the conversation with a claim others can challenge, not a balanced overview."
     return (
-        "Stay on the central disagreement in the user's question. Pick one specific claim another speaker made: "
-        "challenge its consequence or assumption with a concrete example, or answer an objection to your own view. "
-        "Address that person by name when useful. Defend a position, rather than adding another independent tip. "
+        "Stay on the central disagreement in the user's question while actually talking to each other. Pick up one "
+        "specific reason: answer the person's question, defend your still-unanswered objection, or test whether their "
+        "proposal actually fixes it. A minor clarification is not a reason to endorse the whole recommendation. "
+        "Occasional names, callbacks and a little wit can make it personal; do not turn every reply into a named rebuttal. "
+        "Let a genuinely answered objection go. Do not keep moving the goalposts or add another 'but' just to keep arguing. "
         "Do not drift into designing studies, collecting more data, contracts or checklists unless that is the actual "
-        "disagreement. When an objection is persuasive, acknowledge the precise change; do not agree automatically."
+        "disagreement. When persuaded, show the precise change in judgment and its reason, without generic approval."
     )

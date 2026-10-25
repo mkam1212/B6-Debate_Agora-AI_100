@@ -341,7 +341,7 @@ def observed_stream_failure(error, *, finish_reason, output_chars, failure):
 def observed_chat_replies(*contents: str):
     responses = iter(contents)
 
-    def chat(_messages, *, max_tokens, on_completion=None):
+    def chat(_messages, *, max_tokens, on_completion=None, response_format=None):
         content = next(responses)
         if on_completion is not None:
             on_completion(completion_metadata(content))
@@ -601,39 +601,13 @@ class AgentDebateApiTests(unittest.TestCase):
             generation_instructions = model_chat.call_args.args[0][0]["content"]
             self.assertEqual(generation_instructions, SYSTEM_PROMPT)
             self.assertIn(DEFAULT_LANGUAGE_INSTRUCTION, generation_instructions)
-            self.assertIn("write each identity and prompt in plain, familiar English", generation_instructions)
-            self.assertIn("varied personal names written in Latin script and familiar to English readers", generation_instructions)
-            self.assertNotIn("primary language of discussionQuestion", generation_instructions)
-            self.assertIn("Treat optional avoidNames as recent names to avoid", generation_instructions)
-            self.assertIn("Names must be distinct after trimming and casefolding", generation_instructions)
-            self.assertIn("A personal name and identity are separate fields", generation_instructions)
-            self.assertIn("brief, concrete current role/status label for a simulated participant", generation_instructions)
-            self.assertIn("relevant to the broad discussion subject", generation_instructions)
-            self.assertIn("not a default set", generation_instructions)
-            self.assertIn("thinking method, or abstract action-style label", generation_instructions)
-            self.assertIn("Never copy a roleType into identity", generation_instructions)
-            self.assertIn("not a sentence, past event, achievement, or biography", generation_instructions)
-            self.assertIn("Do not invent or claim past accomplishments, personal experience", generation_instructions)
-            self.assertIn("General knowledge may inform reasoning but must not be presented as lived experience", generation_instructions)
-            self.assertIn("The discussionQuestion is case context, not a persona assignment", generation_instructions)
-            self.assertIn("project ownership, team membership", generation_instructions)
-            self.assertIn("stable priorities", generation_instructions)
-            self.assertNotIn("Ground concerns in the question", generation_instructions)
-            self.assertNotIn("why its viewpoint matters to", generation_instructions)
-            self.assertIn("Describe stable priorities", generation_instructions)
-            self.assertIn("knowledge boundaries", generation_instructions)
-            self.assertIn("substantively different areas of attention", generation_instructions)
-            self.assertIn("Do not prescribe an answer", generation_instructions)
-            self.assertIn("Define how the role examines a question, not a favored answer", generation_instructions)
-            self.assertIn("never assign a lasting preference for one tool, platform, or solution", generation_instructions)
-            self.assertIn("assume a participant supports or opposes any option", generation_instructions)
-            self.assertIn("Leave judgment open to the question's evidence and later discussion", generation_instructions)
-            self.assertIn("roleType must not define a participant's focus, stance, personality, or reply behavior", generation_instructions)
-            self.assertNotIn("as embodied by", generation_instructions)
-            self.assertNotIn("These examples are not a fixed set", generation_instructions)
-            self.assertEqual([role["name"] for role in roles], ["Maya", "Devon", "Leila"])
-            self.assertIn("does not know local demand without asking", roles[0]["prompt"])
-            self.assertLessEqual(model_chat.call_args.kwargs["max_tokens"], 900)
+            for instruction in ("a SEPARATE voice object", "voice.description", "voice.examples", "plain sentences",
+                                "Do not prescribe an answer", "Never transfer its numbers", "project ownership, team membership"):
+                self.assertIn(instruction,generation_instructions)
+            schema=model_chat.call_args.kwargs['response_format']['json_schema']
+            self.assertTrue(schema['strict'])
+            self.assertIn('voice',schema['schema']['properties']['roles']['items']['required'])
+            self.assertLessEqual(model_chat.call_args.kwargs["max_tokens"], 1500)
             self.assertEqual(client.post("/api/debate/roles/generate", json={"question": question}).status_code, 404)
         finally:
             temp_dir.cleanup()
@@ -939,7 +913,7 @@ class AgentDebateApiTests(unittest.TestCase):
         malformed_roles["roles"][1]["roleType"] = "PRIVATE_UNSUPPORTED_ENUM"
         malformed = json.dumps(malformed_roles)
 
-        def model_response(_messages, *, max_tokens, on_completion=None):
+        def model_response(_messages, *, max_tokens, on_completion=None, response_format=None):
             if on_completion is not None:
                 on_completion(
                     {
@@ -1005,7 +979,7 @@ class AgentDebateApiTests(unittest.TestCase):
         self.assertEqual(model_chat.call_count, 2)
 
     def test_role_generation_error_surfaces_truncation_completion_metadata(self):
-        def truncated_response(_messages, *, max_tokens, on_completion=None):
+        def truncated_response(_messages, *, max_tokens, on_completion=None, response_format=None):
             if on_completion is not None:
                 on_completion(
                     {
@@ -2577,13 +2551,13 @@ class AgentDebateApiTests(unittest.TestCase):
         self.assertIn("short, actionable response task", coordinator_rules)
         self.assertIn("not a topic label, summary, quote, complete sentence answer", coordinator_rules)
         self.assertIn("keep the exchange on it", coordinator_rules)
-        self.assertIn("address a concrete claim or objection", coordinator_rules)
+        self.assertIn("something useful to say TO another speaker about their actual point", coordinator_rules)
         self.assertIn("Do not manufacture conflict, facts, prior positions, consensus or a winner", coordinator_rules)
         self.assertIn("Only user-authored entries establish user facts and goals", coordinator_rules)
         role_rules = model_chat.call_args_list[1].args[0][0]["content"]
         self.assertIn("unverified suggestion, not a user-authored turn", role_rules)
         self.assertIn("Do not independently answer the opening question again", role_rules)
-        self.assertIn("respond to a specific thing somebody said", role_rules)
+        self.assertIn("pick up a specific thing somebody said", role_rules)
         self.assertIn("this participant's identity and saved prompt as a viewpoint", role_rules)
         self.assertIn("never invent a necessary gate", role_rules)
         self.assertEqual(coordinator_inputs[0]["question"], payload["question"])
@@ -3489,8 +3463,12 @@ class AgentDebateApiTests(unittest.TestCase):
                 ]
             )
 
-        for streaming in (False, True):
-            created = self.client.post("/api/debate/sessions", json=chat_session_payload())
+        for streaming, style in ((False, 'Balanced'), (True, 'Challenging')):
+            payload = chat_session_payload()
+            own_instructions = payload['participants'][0]['prompt']
+            stored_prompt = own_instructions + '\n\n[Conversation style: ' + style + '] Legacy app style wording.'
+            payload['participants'][0]['prompt'] = stored_prompt
+            created = self.client.post("/api/debate/sessions", json=payload)
             session_id = created.get_json()["session"]["id"]
             client = Mock()
             client.chat.completions.create.side_effect = [
@@ -3526,6 +3504,14 @@ class AgentDebateApiTests(unittest.TestCase):
             self.assertIn("Return only the concise plain-text reply", messages[0]["content"])
             self.assertNotIn("WAITING_FOR_USER", messages[0]["content"])
             self.assertFalse(debate_chat._AUTO_CLARIFICATION_WAIT_ENABLED)
+            metadata = json.loads(messages[0]['content'].partition(debate_chat._SOURCE_DIRECTORY_HEADER)[2])
+            # Check the actual reply SDK input, not the separate coordinator's payload.
+            self.assertEqual(metadata['deliveryGuide'], debate_chat._REPLY_DELIVERY_GUIDE)
+            self.assertEqual(metadata['currentSpeaker']['savedPrompt'], own_instructions)
+            self.assertEqual(metadata['conversationStyle']['name'], style)
+            self.assertEqual(metadata['conversationStyle']['guidance'], debate_chat._STYLE_GUIDANCE[style])
+            stored = self.client.get('/api/debate/sessions/' + session_id).json['session']
+            self.assertEqual(stored['participants'][0]['prompt'], stored_prompt)
 
             if streaming:
                 self.assertIn(f'"text": "{plain_reply}"', response_body)
@@ -3880,7 +3866,7 @@ class AgentDebateApiTests(unittest.TestCase):
         self.assertIn("Add one small, useful contribution", system_prompt)
         self.assertIn("Never include your own name", system_prompt)
         self.assertIn(DEFAULT_LANGUAGE_INSTRUCTION, system_prompt)
-        self.assertIn("15–35 English words", system_prompt)
+        self.assertIn("10–25 English words", system_prompt)
 
     def test_chat_role_reply_rejects_unknown_participant_without_model_call(self):
         created = self.client.post("/api/debate/sessions", json=chat_session_payload())
@@ -4283,32 +4269,11 @@ class DebateFrontendWiringTests(unittest.TestCase):
         self.assertIn("const nearBottom = isMessageListNearBottom(list);", self.debate_js)
 
     def test_generated_roles_keep_reusable_profiles_separate_from_case_facts(self):
-        self.assertIn("plain, familiar English", SYSTEM_PROMPT)
-        self.assertIn("varied personal names written in Latin script and familiar to English readers", SYSTEM_PROMPT)
-        self.assertIn(DEFAULT_LANGUAGE_INSTRUCTION, SYSTEM_PROMPT)
-        self.assertNotIn("primary language of discussionQuestion", SYSTEM_PROMPT)
-        self.assertIn("brief, concrete current role/status label", SYSTEM_PROMPT)
-        self.assertIn("not a sentence, past event, achievement, or biography", SYSTEM_PROMPT)
-        self.assertIn("Do not invent or claim past accomplishments, personal experience", SYSTEM_PROMPT)
-        self.assertIn("General knowledge may inform reasoning but must not be presented as lived experience", SYSTEM_PROMPT)
-        self.assertIn("The discussionQuestion is case context, not a persona assignment", SYSTEM_PROMPT)
-        self.assertIn("Never transfer its numbers, deadlines, availability, tasks, responsibilities", SYSTEM_PROMPT)
-        self.assertIn("A standard numeric subject label such as a four-day workweek may appear in a prompt only to name the topic", SYSTEM_PROMPT)
-        self.assertIn("project ownership, team membership", SYSTEM_PROMPT)
-        self.assertIn("reusable, long-term identity lens", SYSTEM_PROMPT)
-        self.assertIn("knowledge boundaries", SYSTEM_PROMPT)
-        self.assertIn("what the participant does not know", SYSTEM_PROMPT)
-        self.assertIn("a natural speaking manner", SYSTEM_PROMPT)
-        self.assertIn("substantively different areas of attention", SYSTEM_PROMPT)
-        self.assertNotIn("Ground concerns in the question", SYSTEM_PROMPT)
-        self.assertNotIn("why its viewpoint matters to", SYSTEM_PROMPT)
-        self.assertIn("Do not prescribe an answer", SYSTEM_PROMPT)
-        self.assertIn("assume a participant supports or opposes any option", SYSTEM_PROMPT)
-        self.assertIn("Leave judgment open to the question's evidence and later discussion", SYSTEM_PROMPT)
-        self.assertIn("roleType must not define a participant's focus, stance, personality", SYSTEM_PROMPT)
-        self.assertNotIn("Lin/Chen/Li", SYSTEM_PROMPT)
-        self.assertNotIn("used WeChat", SYSTEM_PROMPT)
-        self.assertNotIn("campus marketplaces", SYSTEM_PROMPT)
+        for instruction in (DEFAULT_LANGUAGE_INSTRUCTION,"brief, concrete current role/status label",
+                            "a SEPARATE voice object","voice.examples","Do not invent or claim past accomplishments",
+                            "Never transfer its numbers","Leave judgment open to the question's evidence",
+                            "roleType must not define a participant's focus"):
+            self.assertIn(instruction,SYSTEM_PROMPT)
         self.assertIn("Checks facts", self.debate_js)
         self.assertIn("Plans practical steps", self.debate_js)
         self.assertIn("Connects viewpoints", self.debate_js)
@@ -4572,10 +4537,10 @@ class DebateFrontendWiringTests(unittest.TestCase):
         self.assertLess(loop.index("state.pendingUserMessages.shift()"), loop.index("if (state.waitingForUser) return;"))
         self.assertIn("state.waitingForUser = false;", restore)
         self.assertNotIn("state.messages.at(-1)?.waitingForUser", restore)
-        self.assertIn("state.paused = saved.paused || state.roundComplete;", restore)
+        self.assertIn("state.paused = saved.paused;", restore)
         resume_guard = "if (current() && state.stage === \"debate\" && state.debateStarted && !state.paused && !state.replyError && !state.readOnly && workspace.isSignedIn())"
         self.assertIn(resume_guard, restore)
-        self.assertLess(restore.index("state.paused = saved.paused || state.roundComplete;"), restore.index(resume_guard))
+        self.assertLess(restore.index("state.paused = saved.paused;"), restore.index(resume_guard))
         self.assertIn("state.discussionLoopVersion += 1", pause)
         self.assertIn("state.paused = true;", pause)
         self.assertIn("await saveSessionNow()", pause)

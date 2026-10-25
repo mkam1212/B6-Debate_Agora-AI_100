@@ -188,13 +188,13 @@ class ReplyDeliveryTests(unittest.TestCase):
         model.assert_not_called()
         self.assertEqual(self.usage()['remaining'], 2)
 
-    def test_closing_pause_survives_a_draft_save_captured_before_done(self):
+    def test_fifth_reply_and_stale_draft_save_keep_the_discussion_running(self):
         from tests.test_debate_rounds import discussion
-        self.saved = self.client.post('/api/debate/sessions', json=discussion(8)).json['session']
+        self.saved = self.client.post('/api/debate/sessions', json=discussion(4)).json['session']
         self.path = '/api/debate/sessions/' + self.saved['id']
         done = self.complete()
-        self.assertTrue(done['roundComplete'])
+        self.assertFalse(done['roundComplete'])
         saved = self.client.put(self.path, json={**self.saved, 'expectedRevision': self.saved['revision'], 'draft': 'Still typing'}).json['session']
-        self.assertTrue(saved['paused'])
-        self.assertTrue(saved['messages'][-1]['roundEnd'])
+        self.assertFalse(saved['paused'])
+        self.assertFalse(saved['messages'][-1].get('roundEnd', False))
         self.assertEqual(saved['draft'], 'Still typing')

@@ -62,7 +62,7 @@ export function createFolderStore({ request, userId, changed = () => {} }) {
     return task;
   }
   function observe(saved, created = false) {
-    if (!owner || owner !== userId() || (saved.access && saved.access !== "owner")) return;
+    if (!owner || owner !== userId() || (saved.access && !["owner", "member"].includes(saved.access))) return;
     const folderId = overrides.has(saved.id) ? overrides.get(saved.id) : saved.folderId || null;
     const item = { id: saved.id, question: saved.title || saved.question, started: saved.debateStarted,
       createdAt: saved.createdAt, updated: saved.updatedAt, folderId, archived: Boolean(saved.archived) };
@@ -230,7 +230,7 @@ export function createFolders({ basePath, appPath, getUser, getState, open, dial
       else if (action === "folder-rename") showEditor(id);
       else if (action === "folder-remove") {
         const folder = model.folders().find(value => value.id === id);
-        open("Remove folder?", `<p class="dialog-note">Conversations in <strong>${esc(folder?.name)}</strong> will move to Ungrouped.</p><div class="dialog-actions"><button class="button button-secondary" data-workspace="close">Cancel</button><button class="button button-primary" data-workspace="folder-confirm-remove" data-folder-id="${id}">Remove folder</button></div>`, "polished-dialog folder-editor-dialog");
+        open("Remove folder?", `<p class="dialog-note">Conversations in <strong>${esc(folder?.name)}</strong> will move to Ungrouped.</p><div class="dialog-actions"><button class="button button-secondary" data-workspace="close">Cancel</button><button class="button button-primary" data-workspace="folder-confirm-remove" data-folder-id="${id}">Remove folder</button></div>`, "polished-dialog folder-editor-dialog compact-confirm-dialog");
       } else if (action === "folder-confirm-remove") {
         const heading = dialog.firstElementChild;
         operation = true; button.disabled = true;
@@ -265,7 +265,7 @@ export function createFolders({ basePath, appPath, getUser, getState, open, dial
     return true;
   }
   return { render, chip, load, handleAction, submit, syncLocation: () => { selected = new URL(location.href).searchParams.get("folder"); }, observe: (saved, created) => {
-      if (saved.access && saved.access !== "owner") return;
+      if (saved.access && !["owner", "member"].includes(saved.access)) return;
       lastSeen.set(saved.id, { id: saved.id, question: saved.title || saved.question, folderId: saved.folderId || null,
         started: saved.debateStarted, createdAt: saved.createdAt, archived: saved.archived });
       model.observe(saved, created);

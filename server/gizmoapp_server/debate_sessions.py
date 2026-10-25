@@ -142,5 +142,8 @@ def update_session(
             connection.rollback()
             return None
         session = fetch_session(connection, session_id)
+        if current['paused'] != snapshot['paused']:
+            from .debate_director import invalidate
+            invalidate(connection, session_id)
         connection.commit()
     return session

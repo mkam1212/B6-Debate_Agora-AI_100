@@ -52,6 +52,7 @@ class AccountTests(unittest.TestCase):
     def test_registration_requires_code_stores_hash_and_prevents_replay(self):
         response, challenge_id, code = self.register()
         self.assertEqual(response.json["user"]["email"], "person@example.com")
+        self.assertEqual(response.json["user"]["avatarColor"], "#2563eb")
         password_hash = self.sql("SELECT password_hash FROM account_users")[0][0]
         self.assertNotIn("test-password-123", password_hash)
         self.assertTrue(check_password_hash(password_hash, "test-password-123"))
@@ -101,8 +102,12 @@ class AccountTests(unittest.TestCase):
         result = self.call("profile", {"name": "Updated name"}, "PATCH")
         self.assertEqual(result.json["user"]["name"], "Updated name")
 
-    def test_avatar_color_survives_verification_login_and_profile_edits(self):
+    def test_registration_starts_blue_and_settings_color_survives_login_and_name_edits(self):
         response, _, _ = self.register(avatar_color="#8260A4")
+        self.assertEqual(response.json["user"]["avatarColor"], "#2563eb")
+        self.assertEqual(self.sql("SELECT avatar_color FROM account_users")[0][0], "#2563eb")
+        response = self.call("profile", {"name": "Guolinn", "avatarColor": "#8260A4"}, "PATCH")
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["user"]["avatarColor"], "#8260a4")
         self.assertEqual(self.sql("SELECT avatar_color FROM account_users")[0][0], "#8260a4")
         self.csrf = self.call("sign-out").json["csrfToken"]

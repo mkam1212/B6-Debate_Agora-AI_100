@@ -26,6 +26,13 @@ export function mentionedRole(text, roles) {
   return null;
 }
 
+export function conversationMention(text, agents, members = []) {
+  const people = members.filter(person => person.role !== 'invited').map(person => ({ ...person, isHuman: true }));
+  const explicitAgents = agents.map(agent => ({ ...agent, name: agent.name.replace(/\.ai$/iu, '') + '.ai' }));
+  // An explicit .ai suffix selects an agent; a plain duplicate name selects the person.
+  return mentionedRole(text, [...explicitAgents, ...people, ...agents]);
+}
+
 export function insertRoleMention(text, range, name) {
   const [start, end] = range || [text.length, text.length];
   const before = text.slice(0, start);
@@ -49,10 +56,10 @@ export function discussionTurnDelay(message = '') {
 }
 
 export const CONVERSATION_STYLES = {
-  Balanced: 'Use one or two short sentences to respond directly to a specific point. Weigh the strongest trade-off without a recap.',
-  Exploratory: 'Offer one different possibility or useful what-if in one or two short sentences. Build on the last speaker’s actual point.',
-  Challenging: 'Test the last speaker’s specific claim with one concrete objection, counterexample, or evidence question. Be direct and respectful, in one or two short sentences.',
-  Concise: 'Make one concrete point in a single short sentence. Skip introductions, lists, recaps, and follow-up questions unless necessary.',
+  Balanced: 'Stay with the actual disagreement and answer the other person’s reason. Keep your view while its reason still holds; change it when the objection is actually answered. One or two brief spoken sentences, without automatic praise or a compulsory pro/con recap.',
+  Exploratory: 'Try one concrete what-if that tests the actual disagreement, or ask someone about the gap in their reasoning. Keep it brief and conversational; do not replace the disagreement with a list of ideas.',
+  Challenging: 'Test a specific claim with a pointed question or concrete counterexample. Follow through on an unanswered objection; stop using it when answered. One or two brief spoken sentences, without inventing a new hurdle to avoid conceding.',
+  Concise: 'One short spoken sentence that gets to the actual point of disagreement or answers it. Skip generic agreement, praise and recaps.',
 };
 export function withConversationStyle(prompt, style) {
   const original = prompt.replace(/\n\n\[Conversation style: \w+\][\s\S]*$/u, '');

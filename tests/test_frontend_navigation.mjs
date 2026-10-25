@@ -200,7 +200,7 @@ test('reply updates leave an unchanged sidebar DOM intact; a changed selection r
   let writes = 0;
   const sidebar = { contains: () => false, querySelector: () => library, querySelectorAll: () => [], set innerHTML(_) { writes++; library.scrollTop = 0; } };
   const user = { id: 'owner', name: 'Fixture' };
-  const context = { sidebar, sidebarMarkup: '', document: { activeElement: null }, getState: () => state,
+  const context = { sidebar, sidebarMarkup: '', sharing: { syncMembers() {} }, document: { activeElement: null }, getState: () => state,
     currentProfile: () => user, account: { user: () => user, usage: () => ({ remaining: 50 }) },
     historyUserId: 'owner', historyTask: null, folders: { render: () => state.sessionId },
     captureFolderPanels, animateFolderPanels, window: { matchMedia: () => ({ matches: false }) },

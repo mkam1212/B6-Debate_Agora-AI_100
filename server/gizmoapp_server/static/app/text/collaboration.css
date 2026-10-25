@@ -1,0 +1,68 @@
+.polished-dialog.conversation-share-surface { position: relative; width: min(500px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 14px; background: #f8f8fb; box-shadow: 0 16px 48px #26334624; overflow-x: hidden; overflow-y: auto; }
+.conversation-share-surface .dialog-heading { display: contents; }
+.conversation-share-surface .dialog-heading h2 { position: absolute; top: 25px; left: 28px; right: 60px; margin: 0; color: #28384e; font: 550 22px/29px var(--font-body); letter-spacing: -.6px; }
+.conversation-share-surface .dialog-heading > .icon-button { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 1; color: #4c5279; }
+.conversation-share-surface .dialog-heading > .icon-button:hover { background: #ffffff60; }
+.conversation-share-hero { min-width: 0; padding: 67px 28px 25px; background: #c4def8 url('./assets/invite-banner-selected-blue-v5.webp') center / cover; }
+.conversation-share-topic { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #536f91; font-size: 13px; line-height: 20px; }
+.conversation-share-body { min-width: 0; padding: 20px 28px 24px; }
+.conversation-share-dialog .settings-tabs { margin-bottom: 18px; }
+.polished-dialog.compact-confirm-dialog { width: min(380px, calc(100vw - 32px)); padding: 24px; border-radius: 14px; }
+.compact-confirm-dialog .dialog-heading { align-items: flex-start; margin-bottom: 12px; }
+.compact-confirm-dialog .dialog-heading h2 { min-width: 0; font-size: 20px; line-height: 28px; letter-spacing: -.5px; overflow-wrap: anywhere; }
+.compact-confirm-dialog .dialog-heading h2:focus { outline: none; }
+.compact-confirm-dialog .dialog-note { margin: 0; color: var(--dialog-muted); font-size: 14px; line-height: 1.65; }
+.compact-confirm-dialog .dialog-actions { display: flex; flex-wrap: nowrap; gap: 10px; margin-top: 24px; padding: 0; border: 0; }
+.compact-confirm-dialog .dialog-actions > .button { flex: 1; min-width: 0; min-height: 40px; padding: 9px 14px; font: 500 14px/20px var(--font-body); white-space: nowrap; }
+.conversation-share-dialog .settings-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.conversation-share-dialog .settings-tabs::before { width: calc((100% - 11px) / 2); }
+.conversation-invite-field { align-items: center; }
+.conversation-invite-field input { flex: 1; width: 0; }
+.conversation-invite-send { position: relative; flex: 0 0 auto; min-height: 44px; margin-left: 14px; padding: 0 0 0 15px; border: 0; border-radius: 0; background: transparent; color: var(--accent); font: 500 14px/20px var(--font-body); white-space: nowrap; transition: color .15s; }
+.conversation-invite-send::before { content: ""; position: absolute; left: 0; top: 50%; width: 1px; height: 18px; background: #d4d7e3; transform: translateY(-50%); }
+.conversation-invite-send:disabled { background: transparent; color: #a1a7b7; cursor: default; opacity: 1; }
+.conversation-invite-send:hover:enabled { background: transparent; color: #005ce5; }
+.conversation-share-dialog .conversation-members { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--dialog-line); }
+.conversation-members { gap: 10px; max-height: min(260px, 32dvh); overflow-y: auto; overscroll-behavior: contain; }
+.conversation-members .initial-avatar { width: 34px; height: 34px; font-size: 13px; }
+.conversation-members .invite-person > strong { color: var(--dialog-ink); }
+.conversation-members .icon-button { flex: 0 0 30px; width: 30px; height: 30px; color: #929bad; border-radius: 50%; }
+.conversation-share-dialog .settings-panel { padding-bottom: 2px; }
+.conversation-share-dialog .share-content { padding-bottom: 0; }
+.conversation-share-dialog .share-link-status { display: flex; align-items: center; gap: 8px; margin: 0; color: #7c8799; font-size: 13px; line-height: 20px; }
+.conversation-share-dialog .share-link-status > .ui-icon { flex: 0 0 15px; width: 15px; height: 15px; color: #8a98ae; }
+.conversation-share-dialog .share-copy-button { min-height: 42px; margin-top: 14px; }
+.conversation-share-dialog .share-revoke { margin-top: 10px; }
+.conversation-share-dialog .share-link-field { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 0; border-radius: 10px; background: #eeeef5; box-shadow: inset 0 1px 3px #283b570a; }
+.conversation-share-dialog .share-link-field > .ui-icon { width: 16px; height: 16px; flex: 0 0 16px; color: #8b94a7; }
+.conversation-share-dialog .share-link-field input { flex: 1; width: 0; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; color: #69758b; font-size: 13px; line-height: 20px; text-overflow: ellipsis; }
+.conversation-share-dialog .share-footer { margin-top: 18px; padding-top: 12px; gap: 12px; }
+.conversation-share-dialog .share-footer > button { min-height: 32px; padding-block: 4px; font-size: 12px; }
+.conversation-share-dialog .share-footer .ui-icon { width: 15px; height: 15px; }
+.conversation-share-surface.members-dialog .dialog-actions { margin: 16px 0 0; padding-top: 12px; }
+.participant-avatar { position: relative; display: inline-flex; flex: 0 0 auto; }
+.participant-avatar + .participant-avatar { margin-left: -10px; }
+.sidebar-account { margin-top: 12px; padding-top: 8px; }
+.sidebar-benefits { gap: 2px; }
+.sidebar-benefits button { min-height: 36px; padding-block: 8px; }
+.sidebar-account .profile-control { min-height: 44px; margin-top: 8px; padding-block: 10px 6px; }
+.agents-card { padding-bottom: 12px; }
+.conversation-style-control { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; }
+.conversation-style-control > label { min-width: 0; margin: 0; color: var(--muted); font: 400 11px/16px var(--font-body); }
+.conversation-style-select { flex: 0 0 116px; min-width: 0; max-width: 55%; }
+/* This small native picker retains its size under the general touch-input rule. */
+.debate-body .conversation-style-control .conversation-style-select select { height: 32px; min-height: 0; padding: 5px 24px 5px 10px; color: #65718a; font: 400 13px/20px var(--font-body); }
+.conversation-style-select > .ui-icon { width: 13px; height: 13px; right: 8px; color: #8995a7; transform: translateY(-50%) rotate(90deg); }
+.conversation-style-select select:disabled { cursor: default; opacity: .55; }
+@media(max-width:1099px) { .details-dock .agents-card { padding-bottom: 12px; } }
+@media(max-width:719px) {
+  .sidebar-open .workspace-sidebar, .details-open .details-dock { background: var(--agora-page, #faf9f6); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media(max-width:540px) {
+  .conversation-share-surface .dialog-heading h2 { top: 22px; left: 22px; font-size: 21px; }
+  .conversation-share-hero { padding: 61px 22px 21px; }
+  .conversation-share-body { padding: 18px 22px 22px; }
+  .conversation-share-dialog .share-link-field input { font-size: 16px; }
+  .polished-dialog.compact-confirm-dialog { padding: 20px; }
+  .compact-confirm-dialog .dialog-actions > .button { min-height: 44px; padding-inline: 10px; }
+}

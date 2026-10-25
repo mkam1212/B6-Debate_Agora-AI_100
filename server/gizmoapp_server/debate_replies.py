@@ -4,7 +4,6 @@ import json
 from .account_api import AccountError
 from .account_usage import finish_reply
 from .db import WRITE_LOCK, get_db
-from .debate_rounds import round_context
 from .debate_sessions import _dump, _now, fetch_session
 
 
@@ -56,30 +55,38 @@ def commit_reply(session, participant, reservation_id, content, *, waiting=False
                 "SELECT * FROM account_reply_reservations WHERE id=? AND state='pending'", (reservation_id,),
             ).fetchone()
             saved = fetch_session(connection, session['id'])
-            if not hold or not saved or saved['ownerId'] != hold['user_id']:
+            from .collaboration import room_for, can_participate
+            room = room_for(connection, session['id'])
+            requester = (hold['requested_by'] or hold['user_id']) if hold else None
+            authorized = bool(hold and saved and (can_participate(connection, session['id'], requester) if room else saved['ownerId'] == hold['user_id']))
+            if room and hold and hold['room_epoch'] is not None and hold['room_epoch'] != room['epoch']:
+                authorized = False
+            if not authorized:
                 raise AccountError('This conversation is unavailable.', 409)
-            if saved['messages'] != session['messages'] or saved['question'] != session['question'] or not any(
+            context_matches = saved['messages'] == session['messages']
+            if room:
+                context_matches = saved['messages'][:len(session['messages'])] == session['messages'] and all(m['kind'] == 'user' for m in saved['messages'][len(session['messages']):])
+            if not context_matches or saved['question'] != session['question'] or not any(
                 role == participant for role in saved['participants']
             ):
                 raise AccountError('This conversation changed. Reload it before continuing.', 409)
             if len(saved['messages']) + len(saved['pendingUserMessages']) >= MAX_SESSION_MESSAGES:
                 raise AccountError('This conversation is full. Start a new debate to keep going.', 409)
-            final = round_context(session)['finalReply']
             index = session['participants'].index(participant)
             message = {'id': 'reply-' + reservation_id, 'kind': 'participant', 'roleId': participant['id'],
                        'letter': chr(65 + index), 'body': content}
             if waiting:
                 message['waitingForUser'] = True
-            if final:
-                message['roundEnd'] = True
             if citations:
                 message['citations'] = citations
             count = len(saved['messages'])
             saved['messages'].append(message)
+            from .debate_director import record_contribution
+            record_contribution(connection, saved, session.get('_directorPlan'))
             if len(_dump(saved).encode()) > MAX_SESSION_SNAPSHOT_BYTES:
                 raise AccountError('This conversation is full. Start a new debate to keep going.', 409)
             remaining = connection.execute('SELECT balance FROM account_wallets WHERE user_id=?', (hold['user_id'],)).fetchone()[0]
-            paused = saved['paused'] or remaining == 0 or final and not saved['pendingUserMessages']
+            paused = saved['paused'] or remaining == 0
             revision = saved['revision'] + 1
             connection.execute(
                 'UPDATE debate_sessions SET messages_json=?,paused=?,revision=?,updated_at=? WHERE id=?',
@@ -89,7 +96,12 @@ def commit_reply(session, participant, reservation_id, content, *, waiting=False
                                (reservation_id, session['id'], revision, count, _dump(message)))
             finish_reply(reservation_id, True, commit=False)
             connection.commit()
-            return {'message': message, 'revision': revision, 'remaining': remaining, 'roundComplete': final}
+            from .debate_director import public_status
+            result = {'message': message, 'revision': revision, 'remaining': remaining, 'roundComplete': False}
+            discussion = public_status(saved)
+            if discussion is not None:
+                result['discussion'] = discussion
+            return result
         except Exception:
             connection.rollback()
             raise

@@ -320,7 +320,9 @@ def register_account_routes(app):
                 raise AccountError("That email address is already in use.", 409)
             user_id = user["id"]
         elif purpose == "register":
-            pending = {"name": _name(data), "password_hash": generate_password_hash(_password(data)), "avatarColor": _avatar_color(data)}
+            # Older clients may still send a color; new accounts always start blue.
+            _avatar_color(data)
+            pending = {"name": _name(data), "password_hash": generate_password_hash(_password(data)), "avatarColor": DEFAULT_AVATAR_COLOR}
             inviter = connection.execute("SELECT user_id FROM account_wallets WHERE invite_code=?", (session.get("invite_code", ""),)).fetchone()
             if inviter:
                 pending["inviter_id"] = inviter["user_id"]
@@ -370,7 +372,7 @@ def register_account_routes(app):
                 if challenge["purpose"] == "register":
                     pending = json.loads(challenge["payload_json"])
                     user_id = secrets.token_hex(16)
-                    connection.execute("INSERT INTO account_users (id,name,email,password_hash,created_at,avatar_color) VALUES (?,?,?,?,?,?)", (user_id, pending["name"], challenge["email"], pending["password_hash"], _now(), _avatar_color(pending)))
+                    connection.execute("INSERT INTO account_users (id,name,email,password_hash,created_at,avatar_color) VALUES (?,?,?,?,?,?)", (user_id, pending["name"], challenge["email"], pending["password_hash"], _now(), DEFAULT_AVATAR_COLOR))
                     ensure_wallet(connection, user_id)
                     award_invitation(connection, user_id, pending.get("inviter_id"))
                 elif challenge["purpose"] == "email":

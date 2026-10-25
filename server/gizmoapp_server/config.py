@@ -236,6 +236,8 @@ def load_settings(shell_variant: str | None = None, repo_root: Path | None = Non
         "GIZMO_LLM_API_KEY": environ.get("GIZMO_LLM_API_KEY", ""),
         "GIZMO_LLM_BASE_URL": environ.get("GIZMO_LLM_BASE_URL", ""),
         "GIZMO_LLM_MODEL": environ.get("GIZMO_LLM_MODEL", ""),
+        "DEBATE_ROLE_MODEL": environ.get("DEBATE_ROLE_MODEL", ""),
+        "DEBATE_SPEAKER_MODEL": environ.get("DEBATE_SPEAKER_MODEL", ""),
         "GIZMO_LLM_TIMEOUT_SECONDS": environ.get("GIZMO_LLM_TIMEOUT_SECONDS", "30"),
         "WEB_SEARCH_ENABLED": _parse_bool(environ.get("GIZMO_WEB_SEARCH_ENABLED"), name="GIZMO_WEB_SEARCH_ENABLED", default=True),
         "WEB_SEARCH_MAX_CALLS": _parse_int(environ.get("GIZMO_WEB_SEARCH_MAX_CALLS"), name="GIZMO_WEB_SEARCH_MAX_CALLS", default=2, minimum=1, maximum=4),

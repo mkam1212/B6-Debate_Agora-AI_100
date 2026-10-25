@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -207,6 +208,7 @@ def _role_reply_event_response(
             has_text = False
             content = ""
             citations = []
+            last_partial = 0.0
             for event in stream_role_reply(
                 session,
                 participant,
@@ -237,6 +239,10 @@ def _role_reply_event_response(
                         raise llm.CourseLLMError("The course model returned an invalid participant reply stream.")
                     has_text = has_text or bool(text.strip())
                     content += text
+                    if time.monotonic() - last_partial >= .25:
+                        from .collaboration import publish_partial
+                        publish_partial(session['id'], reservation_id, content, reply_mode)
+                        last_partial = time.monotonic()
                     yield _sse({"type": "delta", "text": text})
                 elif event.get("type") == "activity":
                     if reply_mode is None or event.get("phase") not in {"searching", "reading", "answering", "unavailable"}:
@@ -331,6 +337,9 @@ def _normalize_session_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         }
         if "identity" in participant:
             normalized_participant["identity"] = _string(participant, "identity", MAX_ROLE_IDENTITY_LENGTH)
+        if participant.get('voice') is not None:
+            from .debate_voice import normalize_voice
+            normalized_participant['voice'] = normalize_voice(participant['voice'])
         if "avatarColor" in participant:
             normalized_participant["avatarColor"] = normalize_avatar_color(participant["avatarColor"])
         if "avatarSeed" in participant:
@@ -522,6 +531,9 @@ def _existing_participants(payload: dict[str, Any]) -> list[dict[str, str]]:
             "identity": _string(profile, "identity", MAX_ROLE_IDENTITY_LENGTH),
             "prompt": _string(profile, "prompt", MAX_ROLE_PROMPT_LENGTH),
         })
+        if profile.get('voice') is not None:
+            from .debate_voice import normalize_voice
+            participants[-1]['voice'] = normalize_voice(profile['voice'])
     return participants
 
 
@@ -932,9 +944,23 @@ def register_debate_routes(app: Flask) -> None:
         connection = get_db()
         if request.method == "GET":
             session, access = require_session(session_id)
+            from .collaboration import room_for, room_metadata
+            from .debate_director import public_status
+            if request.args.get('afterRevision') == str(session['revision']) and room_for(connection, session_id):
+                from .account_api import current_user
+                user = current_user()
+                return jsonify(unchanged=True, revision=session['revision'], paused=session['paused'],
+                               collaboration=room_metadata(session, user['id'] if user else None, access), summary=saved_summary(session),
+                               discussion=public_status(session))
             return jsonify({"session": session_response(session, access)})
 
         user = _require_user()
+        from .collaboration import room_for, update_shared_snapshot
+        if room_for(connection, session_id):
+            payload, error = _json_payload()
+            if error:
+                return error
+            return jsonify(session=update_shared_snapshot(session_id, payload, user))
         require_session(session_id, edit=True)
         payload, error = _json_payload()
         if error:
@@ -978,14 +1004,42 @@ def register_debate_routes(app: Flask) -> None:
             return _error(str(exc))
 
         connection = get_db()
-        session, _ = require_session(session_id, edit=True)
+        session, _ = require_session(session_id, interact=True)
+        from . import debate_director
+        use_director = debate_director.enabled()
+        if use_director and session['pendingUserMessages']:
+            raise AccountError('Wait for your latest message to finish saving.',409)
+        if use_director and participant_id is None and (debate_director.public_status(session) or {}).get('state') in debate_director.QUIET:
+            receipt = debate_director.terminal_receipt(session,user['id'])
+            if 'text/event-stream' in request.headers.get('Accept',''):
+                return Response(_sse(receipt),mimetype='text/event-stream',headers={'Cache-Control':'no-store'})
+            return jsonify(receipt)
         if len(session['messages']) + len(session['pendingUserMessages']) >= MAX_SESSION_MESSAGES:
             raise AccountError('This conversation is full. Start a new debate to keep going.', 409)
-        if usage_summary(user["id"])["remaining"] <= 0:
+        from .collaboration import room_for
+        if not room_for(connection, session_id) and usage_summary(user["id"])["remaining"] <= 0:
             raise AccountError("You’ve used all your AI replies. Open Usage to invite a friend or request more.", 402)
-        reservation_id = reserve_reply(user["id"], session_id)
+        reservation_id = reserve_reply(user["id"], session_id, expected_revision=payload.get('expectedRevision'))
         try:
-            if participant_id is None:
+            if use_director:
+                decision = debate_director.prepare(session,reservation_id,participant_id)
+                debate_director.save_decision(session,reservation_id,decision)
+                if decision['action'] == 'conclude':
+                    receipt = debate_director.terminal_receipt(fetch_session(connection,session_id),user['id'])
+                    if 'text/event-stream' in request.headers.get('Accept',''):
+                        return Response(_sse(receipt),mimetype='text/event-stream',headers={'Cache-Control':'no-store'})
+                    return jsonify(receipt)
+                plan = {**decision['plan'],'needsInput':decision['action'] == 'ask'}
+                session['_directorPlan'] = {**plan, 'contextFingerprint': debate_director.fingerprint(session),
+                                            'directorGeneration':decision['generation']}
+                participant_id = plan['speakerId']
+                participant = next(p for p in session['participants'] if p['id'] == participant_id)
+                coordination_focus = None
+                coordination_intent = 'respond'
+                coordination_reply_to_message_id = None
+                selection_mode = 'coordinator'
+                fallback_reason = None
+            elif participant_id is None:
                 selection = select_participant_for_turn(session)
                 participant = selection.participant
                 if participant is None:
@@ -1005,6 +1059,12 @@ def register_debate_routes(app: Flask) -> None:
                 coordination_reply_to_message_id = None
                 selection_mode = "explicit"
                 fallback_reason = None
+            with WRITE_LOCK:
+                connection.execute('UPDATE account_reply_reservations SET speaker_id=? WHERE id=?', (participant_id, reservation_id))
+                connection.commit()
+        except llm.CourseLLMError:
+            finish_reply(reservation_id,False)
+            return _error('Couldn’t plan the next reply. Try again.',503)
         except Exception:
             finish_reply(reservation_id, False)
             raise
@@ -1078,7 +1138,7 @@ def register_debate_routes(app: Flask) -> None:
         if error:
             return error
         del payload
-        session, _ = require_session(session_id, edit=True)
+        session, _ = require_session(session_id, interact=True)
         cached = saved_summary(session)
         if cached and not cached["isStale"]:
             return jsonify(cached)
@@ -1139,6 +1199,7 @@ def register_debate_routes(app: Flask) -> None:
         with WRITE_LOCK:
             if fetch_session(get_db(), session_id) is None:
                 return _error("This conversation is no longer available.", 404)
+            require_session(session_id, interact=True)
             get_db().execute(
                 "INSERT INTO debate_session_summaries VALUES (?,?,?,?,?,?) "
                 "ON CONFLICT(session_id) DO UPDATE SET body=excluded.body,content_hash=excluded.content_hash,"

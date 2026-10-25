@@ -102,6 +102,14 @@ def model_name() -> str:
     return _required_environment("GIZMO_LLM_MODEL")
 
 
+def stage_model_options(stage: str) -> dict[str, str]:
+    """Optional per-stage model, without mutating shared app/client settings."""
+    if stage not in {"role", "speaker"}:
+        raise ValueError("unknown model stage")
+    value = _environment_value(f"DEBATE_{stage.upper()}_MODEL").strip()
+    return {"model": value} if value else {}
+
+
 def is_configured() -> bool:
     """Report whether a server-side model call can be attempted, without exposing settings."""
     return OpenAI is not None and all(
@@ -176,6 +184,8 @@ def _create_completion(client: Any, **arguments: Any) -> tuple[Any, dict[str, st
     arguments = dict(arguments)
     official_api = urlsplit(str(getattr(client, "base_url", ""))).hostname == "api.openai.com"
     attempts = NO_THINKING_ATTEMPTS[1:] if official_api else NO_THINKING_ATTEMPTS
+    if official_api and str(arguments.get('model', '')).startswith('gpt-4.1'):
+        attempts = ({},)
     if official_api and "max_tokens" in arguments:
         arguments["max_completion_tokens"] = arguments.pop("max_tokens")
     last = len(attempts) - 1
@@ -245,6 +255,8 @@ def chat(
     max_tokens: int = DEFAULT_MAX_TOKENS,
     *,
     on_completion: CompletionObserver | None = None,
+    response_format: dict[str, Any] | None = None,
+    model: str | None = None,
 ) -> str:
     """Send validated messages and return the assistant's text response."""
     validated_messages = _validate_messages(messages)
@@ -254,9 +266,10 @@ def chat(
         client = _get_client()
         response, request_metadata = _create_completion(
             client,
-            model=model_name(),
+            model=model or model_name(),
             messages=validated_messages,
             max_tokens=validated_max_tokens,
+            **({'response_format': response_format} if response_format is not None else {}),
         )
     except CourseLLMError:
         _notify_completion(on_completion, request_metadata=request_metadata, failure="course_llm_error")
@@ -300,6 +313,7 @@ def stream_chat(
     max_tokens: int = DEFAULT_MAX_TOKENS,
     *,
     on_completion: CompletionObserver | None = None,
+    model: str | None = None,
 ) -> Iterator[str]:
     """Yield assistant text as the course model produces it."""
     validated_messages = _validate_messages(messages)
@@ -326,7 +340,7 @@ def stream_chat(
         client = _get_client()
         response, request_metadata = _create_completion(
             client,
-            model=model_name(),
+            model=model or model_name(),
             messages=validated_messages,
             max_tokens=validated_max_tokens,
             stream=True,

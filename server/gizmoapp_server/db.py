@@ -277,6 +277,87 @@ CREATE INDEX debate_folders_owner ON debate_folders(owner_id, created_at, id);
 ALTER TABLE debate_sessions ADD COLUMN folder_id TEXT REFERENCES debate_folders(id) ON DELETE SET NULL;
 CREATE INDEX debate_sessions_folder ON debate_sessions(owner_id, archived, folder_id, created_at DESC, id DESC);
 """
+SCHEMA_MIGRATIONS[17] = """
+CREATE TABLE debate_rooms (
+    session_id TEXT PRIMARY KEY REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    controller_id TEXT REFERENCES account_users(id) ON DELETE SET NULL,
+    epoch INTEGER NOT NULL DEFAULT 1,
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    requested_role TEXT
+);
+CREATE TABLE debate_members (
+    session_id TEXT NOT NULL REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES account_users(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK(state IN ('active','left','removed')),
+    joined_at TEXT NOT NULL,
+    folder_id TEXT REFERENCES debate_folders(id) ON DELETE SET NULL,
+    archived INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(session_id,user_id)
+);
+CREATE INDEX debate_members_user ON debate_members(user_id,state);
+CREATE TABLE debate_conversation_invites (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    email TEXT NOT NULL COLLATE NOCASE,
+    token_hash TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL CHECK(state IN ('pending','accepted','cancelled')),
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    delivery TEXT NOT NULL DEFAULT 'pending',
+    payload_json TEXT NOT NULL DEFAULT '',
+    UNIQUE(session_id,email)
+);
+CREATE TABLE debate_personal_drafts (
+    session_id TEXT NOT NULL REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES account_users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL DEFAULT '',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY(session_id,user_id)
+);
+CREATE TABLE debate_invited_folders (
+    user_id TEXT PRIMARY KEY REFERENCES account_users(id) ON DELETE CASCADE,
+    folder_id TEXT REFERENCES debate_folders(id) ON DELETE SET NULL
+);
+CREATE TABLE debate_human_messages (
+    session_id TEXT NOT NULL REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES account_users(id) ON DELETE CASCADE,
+    client_id TEXT NOT NULL,
+    message_json TEXT NOT NULL,
+    PRIMARY KEY(session_id,user_id,client_id)
+);
+ALTER TABLE account_reply_reservations ADD COLUMN room_epoch INTEGER;
+ALTER TABLE account_reply_reservations ADD COLUMN speaker_id TEXT;
+ALTER TABLE account_reply_reservations ADD COLUMN partial_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE account_reply_reservations ADD COLUMN reply_mode TEXT NOT NULL DEFAULT '';
+"""
+SCHEMA_MIGRATIONS[18] = """
+ALTER TABLE account_reply_reservations ADD COLUMN requested_by TEXT REFERENCES account_users(id);
+UPDATE account_reply_reservations SET requested_by=user_id;
+"""
+SCHEMA_MIGRATIONS[19] = """
+CREATE TABLE debate_turn_decisions (
+    message_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    requester_id TEXT NOT NULL REFERENCES account_users(id) ON DELETE CASCADE,
+    room_epoch INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','processing','reply','wait','superseded')),
+    participant_id TEXT,
+    started_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX debate_turn_decisions_session ON debate_turn_decisions(session_id,state);
+"""
+SCHEMA_MIGRATIONS[20] = """
+CREATE TABLE debate_director_state (
+    session_id TEXT PRIMARY KEY REFERENCES debate_sessions(id) ON DELETE CASCADE,
+    generation INTEGER NOT NULL DEFAULT 0,
+    basis_hash TEXT NOT NULL DEFAULT '',
+    context_hash TEXT NOT NULL DEFAULT '',
+    message_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','converged','stalled','needs_input')),
+    state_json TEXT NOT NULL DEFAULT '{}'
+);
+ALTER TABLE account_reply_reservations ADD COLUMN director_generation INTEGER;
+"""
 LATEST_SCHEMA_VERSION = max(SCHEMA_MIGRATIONS)
 BUSY_TIMEOUT_MS = 10_000
 WRITE_RETRY_DELAYS = (0.05, 0.15, 0.35)

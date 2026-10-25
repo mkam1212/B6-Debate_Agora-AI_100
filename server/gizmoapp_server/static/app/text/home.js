@@ -78,10 +78,12 @@ for (const [index, tab] of tabs.entries()) {
 
 const form = document.querySelector(".home-question");
 const questionInput = form.querySelector("textarea");
-questionInput.addEventListener("input", () => {
-  questionInput.style.height = "72px";
-  questionInput.style.height = `${Math.min(220, Math.max(72, questionInput.scrollHeight))}px`;
-});
+function resizeHomeQuestion() {
+  questionInput.style.height = "auto";
+  questionInput.style.height = `${Math.min(220, questionInput.scrollHeight)}px`;
+}
+questionInput.addEventListener("input", resizeHomeQuestion);
+matchMedia("(max-width: 599px)").addEventListener("change", resizeHomeQuestion);
 questionInput.addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault();

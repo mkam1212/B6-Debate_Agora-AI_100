@@ -37,8 +37,10 @@ def register_folder_routes(app):
         connection = get_db()
         if request.method == "GET":
             rows = connection.execute(
+                "WITH filed AS (SELECT id,owner_id,folder_id,archived,created_at FROM debate_sessions UNION ALL "
+                "SELECT s.id,m.user_id,m.folder_id,m.archived,s.created_at FROM debate_members m JOIN debate_sessions s ON s.id=m.session_id WHERE m.state='active') "
                 "SELECT f.id,f.name,f.created_at,count(s.id) AS count,max(s.created_at) AS latest_conversation_at FROM debate_folders f "
-                "LEFT JOIN debate_sessions s ON s.folder_id=f.id AND s.owner_id=f.owner_id AND s.archived=0 "
+                "LEFT JOIN filed s ON s.folder_id=f.id AND s.owner_id=f.owner_id AND s.archived=0 "
                 "WHERE f.owner_id=? GROUP BY f.id ORDER BY coalesce(max(s.created_at),f.created_at) DESC,f.id DESC", (user["id"],)
             ).fetchall()
             response = jsonify(folders=[{"id": r["id"], "name": r["name"], "count": r["count"],
@@ -84,10 +86,12 @@ def register_folder_routes(app):
         connection = get_db()
         with WRITE_LOCK:
             connection.execute("BEGIN IMMEDIATE")
-            require_session(session_id, edit=True)
+            _, access = require_session(session_id, interact=True)
             if folder_id is not None:
                 require_folder(connection, folder_id, user["id"])
             # Filing must not invalidate a streamed reply or an in-flight draft save.
             connection.execute("UPDATE debate_sessions SET folder_id=? WHERE id=? AND owner_id=?", (folder_id, session_id, user["id"]))
+            if access == 'member':
+                connection.execute("UPDATE debate_members SET folder_id=? WHERE session_id=? AND user_id=? AND state='active'", (folder_id, session_id, user['id']))
             connection.commit()
         return jsonify(ok=True, folderId=folder_id)

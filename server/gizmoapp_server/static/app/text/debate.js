@@ -1,13 +1,16 @@
 import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=allowance-78";
 import { requestEventStream, requestJson } from "../api.js?v=flow-77";
 import { icon, initials, agentName, avatar, avatarStyle, avatarColorPicker, randomAvatarColor, isAvatarColor } from "./ui.js?v=allowance-78";
-import { createWorkspace } from "./workspace.js?v=folder-motion-88";
+import { createWorkspace } from "./workspace.js?v=share-102";
 import { renderSummaryCopy } from "./summary-view.js?v=allowance-78";
 import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=web-75";
-import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=nav-73";
+import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=reasoned-exchange-98";
 import { rememberDraft, recoverDraft, acknowledgeDraft } from "./drafts.js";
 import { rememberAttachments, recoverAttachments, acknowledgeAttachments, attachmentIds } from "./attachment-utils.js";
 import { createAppNavigation, createViewPositions } from "./navigation.js?v=navigation-87";
+
+import { createCollaboration } from "./collaboration.js?v=director-99";
+import { participantStack } from "./participant-stack.js?v=multiplayer-92";
 
 const runtime = window.GizmoAppRuntime;
 const appView = document.getElementById("app-view");
@@ -174,10 +177,13 @@ const state = {
   archived: false,
   title: "",
   access: "owner",
+  collaboration: null,
+  authors: {},
   legacyLinkActive: false,
   sharingEnabled: false,
   autoSummaryPending: false,
   roundComplete: false,
+  discussion: null,
   replyAbort: null,
   restoreSequence: 0,
   navigationVersion: 0,
@@ -556,10 +562,9 @@ async function saveSessionNow() {
     if (state.conflictedSessions.has(sessionId)) return "conflicted";
     const expectedRevision = state.sessionRevisions.get(sessionId);
     try {
-      const result = await requestJson(
-        sessionApi(`/${encodeURIComponent(sessionId)}`),
-        jsonOptions("PUT", { ...snapshot, expectedRevision }),
-      );
+      const result = state.collaboration && state.sessionId === sessionId
+        ? await collaboration.save(snapshot, expectedRevision)
+        : await requestJson(sessionApi(`/${encodeURIComponent(sessionId)}`), jsonOptions("PUT", { ...snapshot, expectedRevision }));
       if (!workspace.isSignedIn() || workspace.profile()?.id !== ownerId) return "cancelled";
       state.sessionRevisions.set(sessionId, result.session.revision);
       if (state.sessionId === sessionId && result.session.paused) state.paused = true;
@@ -568,12 +573,14 @@ async function saveSessionNow() {
       acknowledgeAttachments(draftStorage(), draftKey(sessionId), result.session.draftAttachments, result.session.revision);
       if (state.sessionId === sessionId) {
         state.savedParticipantReplyCount = countSavedParticipantReplies(result.session.messages);
+        // A draft save must not overwrite the status of a newer unsaved message.
+        if (JSON.stringify(state.messages) === JSON.stringify(result.session.messages)) state.discussion = result.session.discussion || null;
       }
       for (const messageId of snapshotMessageIds) state.unsavedMessageIds.delete(messageId);
       return "saved";
     } catch (error) {
       state.saveErrorStatus = error?.status || 0;
-      if (error?.status === 409) markSessionConflict(sessionId);
+      if (error?.status === 409 && !state.collaboration) markSessionConflict(sessionId);
       throw error;
     }
   });
@@ -589,7 +596,7 @@ async function saveSessionNow() {
     return outcome === "saved";
   } catch (error) {
     if (state.sessionId !== sessionId || !workspace.isSignedIn() || workspace.profile()?.id !== ownerId) return false;
-    if (error?.status === 409) {
+    if (error?.status === 409 && !state.collaboration) {
       markSessionConflict(sessionId);
     } else if (sequence === state.saveSequence) {
       setSaveStatus("Changes haven’t been saved.", true);
@@ -637,7 +644,7 @@ function renderStepper() {
   return `<div class="header-content"><button class="icon-button mobile-menu" data-workspace="menu" aria-label="Open sidebar" aria-controls="workspace-sidebar" aria-expanded="${document.body.classList.contains("sidebar-open")}">${icon("menu")}</button>
     ${state.stage === "participants" ? `<button class="icon-button setup-back" data-action="go-stage" data-stage="question" aria-label="Edit question" ${state.replyPending ? "disabled" : ""}>${icon("back")}</button>` : ""}
     ${title ? `<h1 id="debate-title" class="workspace-title" title="${esc(title)}">${esc(title)}</h1>` : '<span class="workspace-title"></span>'}
-    <div class="header-tools">${state.stage === "debate" && !state.readOnly ? `<button class="pause-button" type="button" data-action="toggle-pause" aria-pressed="${state.paused}">${icon(state.paused ? "play" : "pause")}<span>${state.paused ? "Resume" : "Pause"}</span></button>` : ""}
+    <div class="header-tools">${state.stage === "debate" && !state.readOnly ? `<button class="pause-button" type="button" data-action="toggle-pause" aria-pressed="${state.paused}">${icon(state.paused || discussionIsQuiet() ? "play" : "pause")}<span>${state.paused ? "Resume" : discussionIsQuiet() ? "Continue" : "Pause"}</span></button>` : ""}
     ${state.stage === "participants" ? `<button class="button button-primary setup-start" type="button" data-action="${state.debateStarted ? "return-debate" : "start-debate"}" ${state.roles.length && state.question.trim() && !state.replyPending ? "" : "disabled"}>${state.debateStarted ? "Return to debate" : "Start debate"}</button>` : ""}
     ${state.stage === "debate" ? `<button class="icon-button mobile-panels" data-workspace="panels" aria-label="Show debate details" aria-controls="debate-details" aria-expanded="${document.body.classList.contains("details-open")}">${icon("panel")}</button>` : ""}</div></div>`;
 }
@@ -646,19 +653,21 @@ function conversationStyle() {
   return state.pendingConversationStyle || /\n\n\[Conversation style: (\w+)\]/.exec(state.roles[0]?.prompt || "")?.[1] || "Balanced";
 }
 function renderDock() {
-  const canEdit = !state.readOnly && state.groupBuilt && !state.replyPending && !state.roleGenerationPending;
-  const profile = workspace.profile();
+  const viewingAgents = state.readOnly || state.access === "member";
+  const canEdit = state.access === "owner" && !state.readOnly && state.groupBuilt && !state.replyPending && !state.collaboration?.busy && !state.roleGenerationPending;
+  const shown = participantStack(state.collaboration?.members || [], state.roles);
+  const participantName = person => person.kind === "agent" ? agentName(person) : person.name;
   return `<aside id="debate-details" class="details-dock" aria-label="Debate details">
     <div class="drawer-heading details-heading"><h2>Debate details</h2><button class="icon-button drawer-close" data-workspace="close-drawers" aria-label="Close debate details">${icon("close")}</button></div>
     <section class="dock-card room-card" aria-label="Sharing and participants">
-      <div class="room-top"><span class="room-mode">${state.readOnly ? 'View only' : state.sharingEnabled ? 'Link sharing on' : 'Private debate'}</span>${!state.readOnly ? `<button class="share-button" data-workspace="share" ${state.sessionId ? "" : "disabled"}>${icon("share")}Share</button>` : ''}</div>
-      ${state.readOnly ? '<p class="viewer-meta">Shared conversation · Updates live</p>' : `<div class="people-stack" aria-label="1 person: ${esc(profile.name)}"><span title="${esc(profile.name)}">${avatar(profile)}</span></div>`}
+      <div class="room-top"><span class="room-mode">${state.readOnly ? 'View only' : state.collaboration?.members?.filter(p => p.role !== 'invited').length > 1 ? 'Shared conversation' : state.sharingEnabled ? 'Link sharing on' : 'Private debate'}</span>${!state.readOnly ? `<button class="share-button" data-workspace="share" ${state.sessionId ? "" : "disabled"}>${icon(state.access === "member" ? "users" : "share")}${state.access === "member" ? "People" : "Share"}</button>` : ''}</div>
+      ${state.readOnly ? '<p class="viewer-meta">Shared conversation · Updates live</p>' : `<div class="people-stack" aria-label="Participants: ${esc(shown.map(participantName).join(", "))}">${shown.map((person,index) => `<span class="participant-avatar" title="${esc(participantName(person))}" style="z-index:${3-index}">${avatar(person,index)}</span>`).join("")}</div>`}
     </section>
     <section class="dock-card agents-card" aria-labelledby="agents-title">
       <div class="card-heading"><h2 id="agents-title">Agents <span class="count-badge">${state.roles.length}</span></h2></div><p class="agent-transparency" title="These are simulated perspectives using a shared AI model. Agreement between agents is not independent verification.">AI perspectives · shared model</p>
-      <ul class="dock-agents">${state.roles.map((role, index) => `<li>${state.readOnly ? '<div class="dock-agent-row viewer-agent">' : `<button class="dock-agent-row" data-action="edit-agents" data-role-id="${esc(role.id)}" aria-label="Edit ${esc(agentName(role))}" ${canEdit ? "" : "disabled"}>`}${avatar(role, index)}<span class="dock-agent-copy"><strong data-role-name="${esc(role.id)}">${esc(agentName(role))}</strong><span data-role-identity="${esc(role.id)}">${esc(roleIdentityLabel(role))}</span></span>${state.readOnly ? '</div>' : `${icon("more")}</button>`}</li>`).join("")}</ul>
-      ${!state.readOnly ? `<button class="add-agent" data-action="dock-add-role" ${canEdit && state.roles.length < MAX_PARTICIPANTS ? "" : "disabled"}>${icon("plus")}Add agent</button>` : ''}
-      <div class="style-control"><label for="conversation-style">Conversation style</label><div class="select-shell"><select id="conversation-style" data-conversation-style ${state.groupBuilt && !state.readOnly ? "" : "disabled"}>${Object.keys(CONVERSATION_STYLES).map(style => `<option ${conversationStyle() === style ? "selected" : ""}>${style}</option>`).join("")}</select>${icon("right")}</div></div>
+      <ul class="dock-agents">${state.roles.map((role, index) => `<li>${viewingAgents ? '<div class="dock-agent-row viewer-agent">' : `<button class="dock-agent-row" data-action="edit-agents" data-role-id="${esc(role.id)}" aria-label="Edit ${esc(agentName(role))}" ${canEdit ? "" : "disabled"}>`}${avatar(role, index)}<span class="dock-agent-copy"><strong data-role-name="${esc(role.id)}">${esc(agentName(role))}</strong><span data-role-identity="${esc(role.id)}">${esc(roleIdentityLabel(role))}</span></span>${viewingAgents ? '</div>' : `${icon("more")}</button>`}</li>`).join("")}</ul>
+      ${!state.readOnly && state.access === "owner" ? `<button class="add-agent" data-action="dock-add-role" ${canEdit && state.roles.length < MAX_PARTICIPANTS ? "" : "disabled"}>${icon("plus")}Add agent</button>` : ''}
+      <div class="style-control conversation-style-control"><label for="conversation-style">Conversation style</label><div class="select-shell conversation-style-select"><select id="conversation-style" data-conversation-style ${state.groupBuilt && !state.readOnly && state.access === "owner" && !state.collaboration?.busy ? "" : "disabled"}>${Object.keys(CONVERSATION_STYLES).map(style => `<option ${conversationStyle() === style ? "selected" : ""}>${style}</option>`).join("")}</select>${icon("right")}</div></div>
     </section>
     <section class="dock-card resources-card" aria-label="Conversation resources">
       <button data-action="summary" ${summaryActionDisabled() ? "disabled" : ""} title="${esc(summaryWaitMessage() || "Summarize this debate")}">${icon("document")}<span>${state.summaryLoading ? "Summarizing…" : "Summary"}</span>${icon("right")}</button>
@@ -676,7 +685,7 @@ function renderQuestion() {
       <label class="sr-only" for="question-input">Your question</label>
       <div class="question-input-shell">
         ${workspace.renderAttachments(state.draftAttachments, true)}
-        <textarea id="question-input" name="question" data-field="question" maxlength="2000" required placeholder="A decision, an idea, a question…" ${state.roleGenerationPhase === "saving" ? "disabled" : ""}>${esc(state.question)}</textarea>
+        <textarea id="question-input" name="question" data-field="question" maxlength="2000" required enterkeyhint="send" placeholder="A decision, an idea, a question…" ${state.roleGenerationPhase === "saving" ? "disabled" : ""}>${esc(state.question)}</textarea>
         <div class="question-composer-footer"><div class="composer-tools"><button class="icon-button" type="button" data-attachment-action="images" aria-label="Upload images (up to 6)">${icon("plus")}</button><button class="icon-button" type="button" data-attachment-action="files" aria-label="Upload files">${icon("paperclip")}</button><button class="icon-button customize-agents-button${state.customizeFirst ? " is-active" : ""}" type="button" data-action="customize-first" aria-label="Customize agents" title="${state.customizeFirst ? "Customize agents: on" : "Customize agents: off"}" aria-pressed="${state.customizeFirst}" ${state.roleGenerationPending ? "disabled" : ""}>${icon("agent-customize")}</button>${workspace.renderFolderChip()}</div><button class="button button-primary build-group-button" type="submit" aria-label="Start conversation" ${state.question.trim() && !state.roleGenerationPending && !workspace.uploading() ? "" : "disabled"}>
           ${state.roleGenerationPending
             ? '<span class="button-loading-spinner" aria-hidden="true"></span>'
@@ -734,19 +743,30 @@ function renderParticipants() {
   </section>`;
 }
 
+function humanMessageAuthor(message) {
+  return state.authors[message.authorId] || (message.authorName
+    ? { name: message.authorName, avatarColor: message.authorColor }
+    : state.readOnly ? { name: "Host" } : workspace.profile());
+}
+
 function renderMessage(message) {
   const actions = `<div class="message-actions"><button class="icon-button" data-workspace="copy-message" data-index="${state.messages.indexOf(message)}" aria-label="Copy text" title="Copy text">${icon("copy")}</button></div>`;
   if (message.kind === "user") {
     const saveStatus = message.id && state.unsavedMessageIds.has(message.id)
       ? `<span class="message-save-status" data-message-save-id="${esc(message.id)}">${state.saveFailed ? "Not saved" : "Saving…"}</span>`
       : "";
-    return `<li class="message message-user"><div class="user-bubble"><div class="user-meta"><span class="message-author">${state.readOnly ? 'Host' : 'You'}</span>${state.readOnly ? avatar({ name: 'Host' }) : avatar(workspace.profile())}</div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
+    const author = humanMessageAuthor(message);
+    return `<li class="message message-participant message-human">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
   }
   const role = state.roles.find(item => item.id === message.roleId) || { name: "Former agent" };
   return `<li class="message message-participant">${avatar(role, state.roles.indexOf(role))}<div class="message-copy"><div class="message-meta"><strong>${esc(agentName(role))}</strong></div><p>${renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
 }
 
 function renderStreamingReply() {
+  if (!state.streamingReply && discussionIsQuiet()) {
+    const text = state.discussion.state === 'needs_input' ? 'Waiting for your input.' : 'Summary is ready.';
+    return `<li class="conversation-settled" role="status">${text}</li>`;
+  }
   if (!state.streamingReply) return "";
   const role = state.roles.find(item => item.id === state.streamingReply.roleId);
   if (!role) return '<li class="reply-preparing" role="status">Preparing a reply…</li>';
@@ -760,16 +780,22 @@ function renderPendingChatMessage(message) {
   const saveStatus = state.unsavedMessageIds.has(message.id)
     ? `<span class="message-save-status" data-message-save-id="${esc(message.id)}">${state.saveFailed ? "Not saved" : "Saving…"}</span>`
     : "";
-  return `<li class="message message-user"><div class="user-bubble"><div class="user-meta"><span class="message-author">${state.readOnly ? 'Host' : 'You'}</span>${state.readOnly ? avatar({ name: 'Host' }) : avatar(workspace.profile())}</div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}</div></li>`;
+  const author = humanMessageAuthor(message);
+  return `<li class="message message-participant message-human">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}</div></li>`;
 }
 
+function mentionChoices() {
+  const people = (state.collaboration?.members || []).filter(person => person.role !== 'invited' && person.id !== workspace.profile()?.id)
+    .map(person => ({ ...person, id: `human:${person.id}`, isHuman: true }));
+  return [...people, ...state.roles];
+}
 function matchingMentionRoles() {
   const query = state.mentionQuery.toLocaleLowerCase();
-  return state.roles.filter(role => role.name.toLocaleLowerCase().startsWith(query));
+  return mentionChoices().filter(role => role.name.toLocaleLowerCase().startsWith(query));
 }
 function renderMentionMenu() {
   const roles = matchingMentionRoles();
-  return `<div class="mention-menu" id="mention-menu" role="listbox" aria-label="Mention an agent" ${state.mentionOpen ? "" : "hidden"}>${roles.map((role, index) => `<button id="mention-option-${index}" type="button" role="option" aria-selected="${index === state.mentionActiveIndex}" data-action="mention-role" data-role-id="${esc(role.id)}">${avatar(role, state.roles.indexOf(role))}<span>${esc(agentName(role))}</span></button>`).join("") || '<p class="mention-empty">No matching agents</p>'}</div>`;
+  return `<div class="mention-menu" id="mention-menu" role="listbox" aria-label="Mention someone" ${state.mentionOpen ? "" : "hidden"}>${roles.map((role, index) => `<button id="mention-option-${index}" type="button" role="option" aria-selected="${index === state.mentionActiveIndex}" data-action="mention-role" data-role-id="${esc(role.id)}">${avatar(role, state.roles.indexOf(role))}<span>${esc(role.isHuman ? role.name : agentName(role))}</span></button>`).join("") || '<p class="mention-empty">No matching people or agents</p>'}</div>`;
 }
 function syncMentionMenu() {
   const menu = appView.querySelector("#mention-menu");
@@ -808,8 +834,8 @@ function renderDebate() {
     <form class="composer-form" data-form="chat" aria-busy="${state.replyPending}">
       ${workspace.renderAttachments(state.draftAttachments, true)}
       <label class="sr-only" for="chat-input">Your message</label>
-      <textarea id="chat-input" data-chat-input rows="3" maxlength="2000" placeholder="Add your perspective…" aria-autocomplete="list" aria-controls="mention-menu" aria-expanded="${state.mentionOpen}">${esc(state.composeDraft)}</textarea>
-      <div class="composer-footer"><div class="composer-tools"><button class="icon-button" type="button" data-attachment-action="images" aria-label="Upload images (up to 6)">${icon("plus")}</button><button class="icon-button" type="button" data-attachment-action="files" aria-label="Upload files">${icon("paperclip")}</button><div class="mention-control"><button class="icon-button mention-button" type="button" data-action="toggle-mentions" aria-label="Mention an agent" aria-expanded="${state.mentionOpen}" aria-controls="mention-menu">${icon("at")}</button></div></div><div class="composer-send"><button class="send-button" type="submit" aria-label="Send message" ${(state.composeDraft.trim() || state.draftAttachments.length) && !workspace.uploading() ? "" : "disabled"}>${icon("send")}</button></div></div>
+      <textarea id="chat-input" data-chat-input rows="3" maxlength="2000" enterkeyhint="send" placeholder="Add your perspective…" aria-autocomplete="list" aria-controls="mention-menu" aria-expanded="${state.mentionOpen}">${esc(state.composeDraft)}</textarea>
+      <div class="composer-footer"><div class="composer-tools"><button class="icon-button" type="button" data-attachment-action="images" aria-label="Upload images (up to 6)">${icon("plus")}</button><button class="icon-button" type="button" data-attachment-action="files" aria-label="Upload files">${icon("paperclip")}</button><div class="mention-control"><button class="icon-button mention-button" type="button" data-action="toggle-mentions" aria-label="Mention someone" aria-expanded="${state.mentionOpen}" aria-controls="mention-menu">${icon("at")}</button></div></div><div class="composer-send"><button class="send-button" type="submit" aria-label="Send message" ${(state.composeDraft.trim() || state.draftAttachments.length) && !workspace.uploading() ? "" : "disabled"}>${icon("send")}</button></div></div>
     </form></div>`}
   </section>`;
 }
@@ -851,7 +877,7 @@ function summaryWaitMessage() {
   if (!summaryDialog) return "Summary isn’t available yet. Try again.";
   if (!state.sessionId) return "Save this conversation before creating a summary.";
   if (state.readOnly && !state.summaryText) return "The host hasn’t saved a summary yet.";
-  if (state.savedParticipantReplyCount < 3) {
+  if (state.savedParticipantReplyCount < 3 && !state.summaryText) {
     return `Available after 3 AI replies.`;
   }
   return "";
@@ -860,7 +886,7 @@ function summaryWaitMessage() {
 function summaryActionDisabled() {
   return !summaryDialog
     || !state.sessionId
-    || state.savedParticipantReplyCount < 3
+    || (state.savedParticipantReplyCount < 3 && !state.summaryText)
     || (state.readOnly && !state.summaryText)
     || state.summaryLoading;
 }
@@ -1128,6 +1154,18 @@ function roleReplyIsCurrent(requestId, sessionId, roleEditVersion) {
 }
 
 async function toggleDiscussionPause() {
+  if (state.collaboration) return collaboration.toggle();
+  if (discussionIsQuiet()) {
+    if (!await workspace.ensureReplyAvailable()) return;
+    try {
+      const { session } = await requestJson(sessionApi(`/${state.sessionId}/run`), jsonOptions('POST', { paused: false, expectedRevision: state.sessionRevisions.get(state.sessionId) }));
+      state.discussion = session.discussion;
+      state.sessionRevisions.set(session.id,session.revision);
+      state.paused = session.paused;
+      render(); void ensureDiscussionLoop();
+    } catch (error) { workspace.notify(error.message); }
+    return;
+  }
   if (!state.paused) {
     state.paused = true;
     state.discussionLoopVersion += 1;
@@ -1241,10 +1279,10 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
     let streamedSpeakerId = "";
     let streamedReplyMode = "";
     let streamComplete = false;
-    let roundComplete = false;
     let remaining = null;
     let waitingForUser = null;
     let committedMessage = null;
+    let settled = false;
     state.replyAbort = new AbortController();
     await requestEventStream(
       roleReplyStreamApi(sessionId),
@@ -1253,6 +1291,18 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
         if (!roleReplyIsCurrent(requestId, sessionId, roleEditVersion)) {
           throw new Error("The participant reply is no longer current.");
         }
+        if (event.type === 'settled') {
+          if (streamedSpeakerId || !['converged','stalled','needs_input'].includes(event.discussion?.state)) throw new Error('Invalid conversation outcome.');
+          settled = true; state.discussion = event.discussion;
+          state.sessionRevisions.set(sessionId,event.revision);
+          if (event.summary?.summary) {
+            state.summaryText = event.summary.summary; state.summaryDirty = false;
+            state.summaryMessageCount = event.summary.summarizedMessageCount;
+            state.summarySourceRevision = event.summary.sourceRevision;
+          }
+          return;
+        }
+        if (settled) throw new Error('The conversation outcome was already received.');
         if (event.type === "start") {
           if (!state.roles.some((candidate) => candidate.id === event.speakerId)
             || (roleId && event.speakerId !== roleId)
@@ -1306,7 +1356,6 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
             throw new Error("The server returned an invalid reply control marker.");
           }
           waitingForUser = AUTO_CLARIFICATION_WAIT_ENABLED ? event.waitingForUser : false;
-          roundComplete = event.roundComplete === true;
           remaining = Number.isSafeInteger(event.remaining) ? event.remaining : null;
           if (event.message?.kind === "participant" && event.message.roleId === streamedSpeakerId
             && typeof event.message.id === "string" && /^reply-[a-f0-9]{32}$/.test(event.message.id)
@@ -1314,6 +1363,7 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
             committedMessage = { ...event.message, ...(event.message.citations ? { citations: trustedCitations(event.message.citations) } : {}) };
           }
           streamComplete = true;
+          state.discussion = event.discussion || null;
           return;
         }
         if (event.type === "error") {
@@ -1325,6 +1375,10 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
       },
     );
     if (!roleReplyIsCurrent(requestId, sessionId, roleEditVersion)) return false;
+    if (settled) {
+      state.streamingReply = null; state.replyError = false; state.replyMessage = '';
+      void workspace.refreshUsage(); render(); return false;
+    }
     if (!streamComplete || !streamedSpeakerId || waitingForUser === null || !state.streamingReply?.body.trim()) {
       throw new Error("The server returned an invalid participant reply.");
     }
@@ -1337,9 +1391,8 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
       body: state.streamingReply.body.trim(),
     };
     if (waitingForUser) message.waitingForUser = true;
-    if (roundComplete) message.roundEnd = true;
-    state.roundComplete = roundComplete && state.pendingUserMessages.length === 0;
-    if (state.roundComplete || remaining === 0) {
+    state.roundComplete = false;
+    if (remaining === 0) {
       state.paused = true;
       state.restartDiscussionAfterTask = false;
     }
@@ -1380,13 +1433,35 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
         state.messages.push(...added);
         state.sessionRevisions.set(sessionId, result.session.revision);
         state.savedParticipantReplyCount = countSavedParticipantReplies(result.session.messages);
-        state.roundComplete = added.at(-1).roundEnd === true && !state.pendingUserMessages.length;
-        state.paused = state.paused || result.session.paused || state.roundComplete;
+        state.roundComplete = false;
+        state.paused = state.paused || result.session.paused;
         state.streamingReply = null;
         state.replyError = false; state.replyMessage = ""; state.replyDiagnostics = null; state.replyRetryTarget = null;
         state.waitingForUser = false;
+        state.discussion = result.session.discussion || null;
         markSummaryDirty(); render();
         return true;
+      }
+      if (error.status === 409 && state.pendingUserMessages.length && !state.paused && !result.session.paused
+          && result.session.question === state.question && JSON.stringify(result.session.participants) === JSON.stringify(state.roles)
+          && state.pendingUserMessages.every(m => result.session.pendingUserMessages?.some(saved => saved.id === m.id))) {
+        // Our newer queued input superseded planning. Let the same loop flush it
+        // instead of surfacing a retry or restoring the old quiet status.
+        state.sessionRevisions.set(sessionId,result.session.revision);
+        state.discussion = null; state.streamingReply = null;
+        state.replyError = false; state.replyMessage = ''; state.replyRetryTarget = null;
+        return true;
+      }
+      if (['converged','stalled','needs_input'].includes(result.session.discussion?.state)) {
+        state.discussion = result.session.discussion;
+        state.sessionRevisions.set(sessionId, result.session.revision);
+        if (result.session.summary) {
+          state.summaryText = result.session.summary.summary;
+          state.summaryDirty = Boolean(result.session.summary.isStale);
+          state.summarySessionId = sessionId;
+        }
+        state.streamingReply = null; state.replyError = false; state.replyMessage = '';
+        void workspace.refreshUsage(); render(); return false;
       }
     } catch { /* Keep the normal retry state when recovery is also offline. */ }
     state.discussionLoopVersion += 1;
@@ -1426,12 +1501,18 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
   }
 }
 
+function discussionIsQuiet() {
+  return ['converged','stalled','needs_input'].includes(state.discussion?.state);
+}
+
 function discussionLoopIsCurrent(runId) {
   return state.discussionLoopVersion === runId
     && !state.paused
     && !state.readOnly
+    && !state.collaboration
     && !state.replyError
     && !state.restoreFailed
+    && !discussionIsQuiet()
     && state.debateStarted
     && state.stage === "debate";
 }
@@ -1472,17 +1553,13 @@ async function runDiscussionLoop(runId, firstReply = null) {
     const reply = nextReply;
     nextReply = null;
     if (!await requestRoleReply(reply.roleId, reply.initial, reply.clearDraft)) return;
-    if (state.roundComplete) {
-      // Closing replies and the pause are already saved before generating the final outcome.
-      if (state.autoSummaryTask) await state.autoSummaryTask;
-      if (state.discussionLoopVersion === runId && state.roundComplete) await requestSummary(true);
-      return;
-    }
     state.autoSummaryTask = maybeSaveCheckpoint();
   }
 }
 
 function ensureDiscussionLoop(firstReply = null, resumeAfterExisting = false) {
+  if (discussionIsQuiet()) return false;
+  if (state.collaboration) { void collaboration.nextReply(); return false; }
   if (state.pendingUserMessages.length) firstReply = null;
   if (state.waitingForUser && !state.pendingUserMessages.length) return null;
   if (firstReply) state.priorityReply = firstReply;
@@ -1589,6 +1666,7 @@ async function startDebate() {
 }
 
 async function submitChatMessage() {
+  if (state.collaboration) return collaboration.send();
   if (state.readOnly || state.navigationPending) return false;
   if (state.stage !== "debate") return false;
   const navigation = state.navigationVersion, sessionId = state.sessionId;
@@ -1625,6 +1703,7 @@ async function submitChatMessage() {
     return false;
   }
   state.composeDraft = "";
+  state.discussion = null;
   state.draftAttachments = [];
   state.roundComplete = false;
   rememberComposeDraft();
@@ -1661,6 +1740,7 @@ async function submitChatMessage() {
 }
 
 function retryRoleReply() {
+  if (state.collaboration) return collaboration.toggle();
   if (!state.replyRetryTarget || state.replyPending) return false;
   const { roleId, initial, clearDraft = false } = state.replyRetryTarget;
   state.paused = false;
@@ -1802,9 +1882,9 @@ function removeSelectedRole() {
 }
 
 function insertMention(roleId) {
-  const role = roleById(roleId);
+  const role = mentionChoices().find(person => person.id === roleId);
   if (!role) return;
-  const inserted = insertRoleMention(state.composeDraft, state.mentionRange, role.name || "Agent");
+  const inserted = insertRoleMention(state.composeDraft, state.mentionRange, role.isHuman ? role.name : agentName(role));
   updateComposeDraft(inserted.text);
   state.mentionQuery = "";
   state.mentionRange = null;
@@ -1943,9 +2023,9 @@ function regenerateSummary() {
   return true;
 }
 
-async function maybeSaveCheckpoint() {
+async function maybeSaveCheckpoint(force = false) {
   const count = state.savedParticipantReplyCount;
-  if (state.readOnly || state.autoSummaryPending || state.summaryLoading || count < 3 || count - state.summaryMessageCount < 6 && state.summaryText) return;
+  if (state.readOnly || state.autoSummaryPending || state.summaryLoading || count < 3 || !force && count - state.summaryMessageCount < 6 && state.summaryText) return;
   const sessionId = state.sessionId;
   const requestId = ++state.autoSummarySequence;
   const version = state.summaryContentVersion;
@@ -2111,7 +2191,10 @@ async function restoreSession({ url = new URL(location.href), commit = null, isC
     state.legacyLinkActive = Boolean(saved.legacyLinkActive);
     state.sharingEnabled = Boolean(saved.sharingEnabled);
     state.title = saved.customTitle || "";
-    state.readOnly = saved.access !== "owner";
+    state.readOnly = !["owner", "member"].includes(saved.access);
+    state.collaboration = saved.collaboration || null;
+    state.discussion = saved.discussion || null;
+    state.authors = saved.authors || {};
     state.archived = Boolean(saved.archived);
     state.failedReplyBody = "";
     state.discussionStartPending = false;
@@ -2138,12 +2221,12 @@ async function restoreSession({ url = new URL(location.href), commit = null, isC
     state.draftAttachments = recoverAttachments(draftStorage(), draftKey(saved.id), saved.draftAttachments, saved.revision);
     state.groupBuilt = true;
     state.debateStarted = saved.debateStarted;
-    state.roundComplete = saved.messages.at(-1)?.roundEnd === true && !state.pendingUserMessages.length;
-    state.paused = saved.paused || state.roundComplete;
+    state.roundComplete = false;
+    state.paused = saved.paused;
     state.selectedRoleId = state.roles[0]?.id || "";
     state.nextRoleId = nextRoleNumber(state.roles);
     const latestMessage = state.messages.at(-1);
-    if (state.debateStarted && latestMessage?.kind === "user") {
+    if (state.debateStarted && latestMessage?.kind === "user" && !latestMessage.recipientId) {
       const role = latestMessage.participantId
         ? state.roles.find((candidate) => candidate.id === latestMessage.participantId)
         : roleForChatMessage(latestMessage.body);
@@ -2197,10 +2280,10 @@ async function openAppRoute(url, context) {
   if (!context.commit()) return false;
   resetSummaryForSession("");
   Object.assign(state, {
-    sessionId: "", stage: "question", access: "owner", readOnly: false, archived: false,
+    sessionId: "", stage: "question", access: "owner", readOnly: false, archived: false, collaboration: null, authors: {},
     title: "", legacyLinkActive: false, sharingEnabled: false, question: (url.searchParams.get("question") || "").slice(0, 2000),
     roles: defaultRoles(), selectedRoleId: "role-1", nextRoleId: 4, groupBuilt: false, customizeFirst: false, debateStarted: false,
-    paused: false, waitingForUser: false, roundComplete: false, discussionStartPending: false, messages: [], pendingUserMessages: [],
+    paused: false, waitingForUser: false, roundComplete: false, discussion: null, discussionStartPending: false, messages: [], pendingUserMessages: [],
     composeDraft: "", draftAttachments: recoverAttachments(draftStorage(), draftKey("new"), [], 0),
     mentionOpen: false, mentionQuery: "", mentionRange: null, mentionActiveIndex: 0,
     replyMessage: "", replyError: false, replyDiagnostics: null, replyRetryTarget: null, failedReplyBody: "",
@@ -2222,7 +2305,7 @@ function handlePageHide() {
 }
 
 async function editAgents(roleId, add = false) {
-  if (state.readOnly || state.replyPending || !state.groupBuilt || (add && state.roles.length >= MAX_PARTICIPANTS)) return;
+  if (state.access !== "owner" || state.readOnly || state.replyPending || state.collaboration?.busy || !state.groupBuilt || (add && state.roles.length >= MAX_PARTICIPANTS)) return;
   workspace.showAgentEditor(roleId || state.selectedRoleId, add);
 }
 
@@ -2235,10 +2318,12 @@ async function saveAgent(roleId, values) {
     const role = state.roles.find(item => item.id === roleId);
     if (!role) return false;
     Object.assign(role, values);
+    if ('voice' in values && values.voice === null) delete role.voice;
   } else {
     if (state.roles.length >= MAX_PARTICIPANTS) return false;
     roleId = `role-${state.nextRoleId++}`;
     state.roles.push({ id: roleId, avatar: initials(values.name), roleType: "Analyst", ...values });
+    if (values.voice === null) delete state.roles.at(-1).voice;
   }
   state.selectedRoleId = roleId;
   state.roleEditVersion += 1;
@@ -2251,7 +2336,7 @@ async function generateAgent(roleType) {
   const question = state.question.trim();
   if (!question) return null;
   const avoidNames = state.roles.map(role => role.name).slice(-MAX_RECENT_GENERATED_NAMES);
-  const existingParticipants = state.roles.map(({ name, identity = "", prompt = "" }) => ({ name, identity, prompt }));
+  const existingParticipants = state.roles.map(({ name, identity = "", prompt = "", voice }) => ({ name, identity, prompt, ...(voice ? {voice} : {}) }));
   const response = await requestJson(
     singleRoleGenerationApi(),
     jsonOptions("POST", { question, roleType, existingParticipants, ...(avoidNames.length ? { avoidNames } : {}) }, ROLE_GENERATION_TIMEOUT_MS),
@@ -2272,6 +2357,9 @@ async function removeAgent(roleId) {
 
 function handleComposerKeydown(event) {
   if (event.isComposing || event.keyCode === 229) return;
+  if (event.target.matches('[data-field="question"]') && event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault(); event.target.closest("form")?.requestSubmit(); return;
+  }
   if (event.target.matches("[data-chat-input]")) {
     if (["ArrowDown", "ArrowUp"].includes(event.key) && state.mentionOpen) {
       const roles = matchingMentionRoles();
@@ -2291,7 +2379,7 @@ function handleComposerKeydown(event) {
       if (event.key === "Tab" && !role) return;
       event.preventDefault();
       if (role) insertMention(role.id);
-      else void submitChatMessage();
+      else event.target.closest("form")?.requestSubmit();
     }
   } else if (event.target.matches('[data-action="mention-role"]')) {
     const buttons = [...appView.querySelectorAll('[data-action="mention-role"]')];
@@ -2305,6 +2393,7 @@ function handleComposerKeydown(event) {
 }
 
 function cancelActiveWork() {
+  collaboration.cancel();
   state.navigationVersion += 1;
   state.discussionLoopVersion += 1;
   state.discussionLoopTask = null;
@@ -2332,8 +2421,11 @@ function clearPrivateView() {
   if (state.saveTimer !== null) window.clearTimeout(state.saveTimer);
   state.saveTimer = null;
   state.sessionId = "";
+  state.collaboration = null;
+  state.authors = {};
   state.question = "";
   state.messages = [];
+  state.discussion = null;
   state.pendingUserMessages = [];
   state.composeDraft = "";
   state.draftAttachments = [];
@@ -2386,7 +2478,9 @@ const workspace = createWorkspace({
     }
   },
   sessionEnded: clearPrivateView,
+  syncCollaboration: () => collaboration.sync(),
   usageChanged: usage => {
+    if (state.collaboration) { if (state.access === 'owner' && usage?.remaining === 0 && !state.readOnly && !state.paused) void collaboration.toggle(); return; }
     if (usage?.remaining === 0 && state.debateStarted && !state.readOnly && !state.paused) {
       state.paused = true;
       state.discussionLoopVersion += 1;
@@ -2412,6 +2506,9 @@ const workspace = createWorkspace({
   },
 
 });
+const collaboration = createCollaboration({ state, workspace, sessionApi, options: jsonOptions, render, rememberDraft: rememberComposeDraft, checkpoint: maybeSaveCheckpoint });
+void workspace.ready.then(() => workspace.joinFromLocation());
+
 if (!state.sessionId) {
   state.question = (new URLSearchParams(location.search).get("question") || "").slice(0, 2000);
   state.draftAttachments = recoverAttachments(draftStorage(), draftKey("new"), [], 0);
@@ -2473,6 +2570,7 @@ window.setInterval(async () => {
     if (saved.revision !== state.sessionRevisions.get(sessionId)) {
       state.title = saved.customTitle || ""; state.question = saved.question; state.roles = saved.participants; state.messages = saved.messages;
       state.savedParticipantReplyCount = countSavedParticipantReplies(saved.messages);
+      state.discussion = saved.discussion || null;
       state.sessionRevisions.set(sessionId, saved.revision);
       render();
     }

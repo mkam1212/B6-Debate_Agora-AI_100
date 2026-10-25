@@ -24,21 +24,22 @@ def discussion(count=0):
 
 
 class RoundTests(unittest.TestCase):
-    def test_round_has_real_debate_then_three_distinct_closing_turns(self):
+    def test_discussion_reflects_periodically_without_any_automatic_reply_limit(self):
         self.assertEqual(round_context(discussion())['phase'], 'opening')
-        for i in range(1, 6):
-            self.assertEqual(round_context(discussion(i))['phase'], 'debate')
-        for i in (6, 7, 8):
-            context = round_context(discussion(i))
+        for count in (1, 4, 5, 6, 9, 10, 18):
+            self.assertEqual(round_context(discussion(count))['phase'], 'debate')
+        for count in (7, 8, 16, 17):
+            context = round_context(discussion(count))
             self.assertEqual(context['phase'], 'closing')
-            self.assertEqual(context['finalReply'], i == 8)
-        with patch('server.gizmoapp_server.debate_chat.llm.chat', return_value=json.dumps({'participantId': 'role-3', 'focus': 'Answer Maya’s objection.'})) as model:
-            choice = select_participant_for_turn(discussion(8))
-        self.assertEqual(choice.participant['id'], 'role-3')
-        payload = json.loads(model.call_args.args[0][1]['content'])
-        self.assertEqual([p['participantId'] for p in payload['candidates']], ['role-3'])
-        self.assertEqual(payload['round']['replyLimit'], 9)
-        self.assertIn('strongest objection', payload['roundTask'])
+            self.assertFalse(context['finalReply'])
+            self.assertIsNone(context['replyLimit'])
+        for size in (1, 2, 8, 16):
+            saved = discussion(20)
+            saved['participants'] = saved['participants'][:1] * size
+            self.assertFalse(round_context(saved)['finalReply'])
+            self.assertIsNone(round_context(saved)['replyLimit'])
+        prompt = build_reply_messages(discussion(8), discussion()['participants'][0])[0]['content']
+        self.assertIn('without ending the discussion', prompt)
 
     def test_opening_user_attachment_turn_and_mock_rows_do_not_skip_opening(self):
         saved = discussion()
@@ -56,7 +57,7 @@ class RoundTests(unittest.TestCase):
         self.assertEqual({p['participantId'] for p in candidates}, {'role-2', 'role-3'})
 
     def test_new_user_input_and_completed_round_begin_fresh_bounded_rounds(self):
-        saved = discussion(9)
+        saved = discussion(5)
         saved['messages'][-1]['roundEnd'] = True
         context = round_context(saved)
         self.assertEqual(context['replyNumber'], 1)
@@ -79,29 +80,52 @@ class RoundHttpTests(unittest.TestCase):
                                'WEB_SEARCH_ENABLED': False}, shell_variant='text')
         self.client = authenticated_client(self.app)
         self.uid = self.client.get('/api/account/session').json['user']['id']
-        saved = self.client.post('/api/debate/sessions', json=discussion(8)).json['session']
+        saved = self.client.post('/api/debate/sessions', json=discussion(4)).json['session']
         self.path = '/api/debate/sessions/' + saved['id']
         self.saved = saved
 
-    def test_json_and_stream_report_the_same_closing_boundary(self):
+    def test_json_and_stream_continue_past_five_without_closing_markers(self):
         with patch('server.gizmoapp_server.debate_api.generate_role_reply', return_value=('Maya, that changes my view on consent.', False, 'plain_text_v1')):
             reply = self.client.post(self.path + '/reply', json={'participantId': 'role-3'}).json
-        self.assertTrue(reply['roundComplete'])
+        self.assertFalse(reply['roundComplete'])
         self.assertEqual(reply['remaining'], 9)
         stream = [{'type': 'mode', 'replyMode': 'plain_text_v1'}, {'type': 'metadata', 'waitingForUser': False},
                   {'type': 'delta', 'text': 'Maya, I still disagree about consent.'}]
-        second = self.client.post('/api/debate/sessions', json=discussion(8)).json['session']
         with patch('server.gizmoapp_server.debate_api.stream_role_reply', return_value=iter(stream)):
-            response = self.client.post('/api/debate/sessions/' + second['id'] + '/reply', json={'participantId': 'role-3'}, headers={'Accept': 'text/event-stream'})
+            response = self.client.post(self.path + '/reply', json={'participantId': 'role-3'}, headers={'Accept': 'text/event-stream'})
             events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
-        self.assertTrue(events[-1]['roundComplete'])
+        self.assertFalse(events[-1]['roundComplete'])
         self.assertEqual(events[-1]['remaining'], 8)
-        snapshot = {**self.saved, 'paused': True, 'expectedRevision': self.saved['revision']}
-        snapshot['messages'].append({'kind': 'participant', 'roleId': 'role-3', 'letter': 'A', 'body': reply['content'], 'roundEnd': True})
-        self.assertEqual(self.client.put(self.path, json=snapshot).status_code, 200)
-        restored = self.client.get(self.path).json['session']
-        self.assertTrue(restored['messages'][-1]['roundEnd'])
-        self.assertTrue(restored['paused'])
+        saved = self.client.get(self.path).json['session']
+        self.assertFalse(saved['paused'])
+        self.assertFalse(any(m.get('roundEnd') for m in saved['messages']))
+
+    def test_solo_continues_past_five_and_can_still_manually_pause_and_resume(self):
+        with patch('server.gizmoapp_server.debate_api.generate_role_reply', return_value=('A short reply.', False, 'plain_text_v1')) as model:
+            for _ in range(6):
+                response = self.client.post(self.path + '/reply', json={'participantId': 'role-3'})
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertFalse(response.json['roundComplete'])
+            self.assertEqual(model.call_count, 6)
+            saved = self.client.get(self.path).json['session']
+            self.assertFalse(saved['paused'])
+            self.assertEqual(len(saved['messages']), 10)
+            paused = self.client.post(self.path + '/run', json={'paused': True}).json['session']
+            payload = {'paused': False, 'expectedRevision': paused['revision']}
+            self.assertEqual(self.client.post(self.path + '/run', json=payload).status_code, 200)
+            self.assertEqual(self.client.post(self.path + '/run', json=payload).status_code, 409)
+            self.assertEqual(self.client.post(self.path + '/reply', json={'participantId': 'role-1'}).status_code, 200)
+
+    def test_existing_long_and_legacy_completed_rounds_do_not_enforce_a_new_limit(self):
+        saved = self.client.post('/api/debate/sessions', json=discussion(8)).json['session']
+        path = '/api/debate/sessions/' + saved['id']
+        with patch('server.gizmoapp_server.debate_api.generate_role_reply', return_value=('A fresh reply.', False, 'plain_text_v1')):
+            self.assertEqual(self.client.post(path + '/reply', json={'participantId': 'role-1'}).status_code, 200)
+            self.assertFalse(self.client.get(path).json['session']['paused'])
+            legacy = discussion(5)
+            legacy['messages'][-1]['roundEnd'] = True
+            restored = self.client.post('/api/debate/sessions', json=legacy).json['session']
+            self.assertEqual(self.client.post('/api/debate/sessions/' + restored['id'] + '/reply', json={'participantId': 'role-1'}).status_code, 200)
 
     def test_zero_balance_cannot_persist_an_unpaused_conversation(self):
         with self.app.app_context():

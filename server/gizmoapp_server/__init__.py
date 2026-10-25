@@ -30,9 +30,18 @@ def create_app(test_config: dict | None = None, shell_variant: str | None = None
     app = Flask(__name__, template_folder="templates", static_folder=None)
     app.json = StrictJSONProvider(app)
     app.config.update(load_settings(shell_variant=shell_variant))
+    app.config.setdefault('DEBATE_DIRECTOR_ENABLED', True)
 
     if test_config:
         app.config.update(test_config)
+        # Legacy provider fixtures opt into the new structured director explicitly.
+        if app.config['TESTING'] and 'DEBATE_DIRECTOR_ENABLED' not in test_config:
+            app.config['DEBATE_DIRECTOR_ENABLED'] = False
+        if app.config['TESTING']:
+            # A developer's local model experiments must not alter mocked test contracts.
+            for setting in ('DEBATE_ROLE_MODEL', 'DEBATE_SPEAKER_MODEL'):
+                if setting not in test_config:
+                    app.config[setting] = ''
         # Tests explicitly opt into the real-tool adapter and replace its network transport.
         if app.config["TESTING"] and "WEB_SEARCH_ENABLED" not in test_config:
             app.config["WEB_SEARCH_ENABLED"] = False
@@ -60,5 +69,9 @@ def create_app(test_config: dict | None = None, shell_variant: str | None = None
     register_session_access_routes(app)
     from .session_folders import register_folder_routes
     register_folder_routes(app)
+    from .collaboration import register_collaboration_routes
+    from .conversation_invites import register_conversation_invite_routes
+    register_collaboration_routes(app)
+    register_conversation_invite_routes(app)
     register_page_routes(app)
     return app

@@ -119,21 +119,46 @@ def invitation_history(user_id, days, offset=0):
     }
 
 
-def reserve_reply(user_id, session_id=None):
+def reserve_reply(user_id, session_id=None, *, expected_revision=None):
     from .account_api import AccountError
     connection = get_db()
     reservation_id = secrets.token_hex(16)
     with WRITE_LOCK:
         connection.execute("BEGIN IMMEDIATE")
-        ensure_wallet(connection, user_id)
+        from .collaboration import room_for, can_participate
+        room = room_for(connection, session_id) if session_id else None
+        payer_id = user_id
+        if room:
+            saved = connection.execute('SELECT revision,paused,owner_id FROM debate_sessions WHERE id=?', (session_id,)).fetchone()
+            if not can_participate(connection, session_id, user_id) or room['controller_id'] != user_id or room['lease_until'] <= time.time() or saved['paused']:
+                connection.rollback()
+                raise AccountError('This conversation is paused or another person is running this round.', 409)
+            if type(expected_revision) is not int or expected_revision != saved['revision']:
+                connection.rollback()
+                raise AccountError('New messages arrived. Continue from the latest conversation.', 409)
+            payer_id = saved['owner_id']
+        ensure_wallet(connection, payer_id)
+        if session_id:
+            for expired in connection.execute("SELECT id FROM account_reply_reservations WHERE session_id=? AND state='pending' AND created_at<?", (session_id, int(time.time()) - 900)).fetchall():
+                finish_reply(expired['id'], False, commit=False)
         if session_id and connection.execute("SELECT 1 FROM account_reply_reservations WHERE session_id=? AND state='pending'", (session_id,)).fetchone():
             connection.rollback()
             raise AccountError("This debate is already running in another tab.", 409)
-        changed = connection.execute("UPDATE account_wallets SET balance=balance-1 WHERE user_id=? AND balance>0", (user_id,)).rowcount
+        changed = connection.execute("UPDATE account_wallets SET balance=balance-1 WHERE user_id=? AND balance>0", (payer_id,)).rowcount
         if not changed:
+            if room:
+                connection.execute('UPDATE debate_sessions SET paused=1,revision=revision+1 WHERE id=?', (session_id,))
+                connection.commit()
+                raise AccountError('AI is paused because the host is out of replies.', 402)
             connection.rollback()
             raise AccountError("You’ve used all your AI replies. Open Usage to invite a friend or request more.", 402)
-        connection.execute("INSERT INTO account_reply_reservations(id,user_id,state,created_at,session_id) VALUES (?,?, 'pending',?,?)", (reservation_id, user_id, int(time.time()), session_id))
+        connection.execute("INSERT INTO account_reply_reservations(id,user_id,state,created_at,session_id,requested_by) VALUES (?,?, 'pending',?,?,?)", (reservation_id, payer_id, int(time.time()), session_id, user_id))
+        if session_id:
+            connection.execute('INSERT OR IGNORE INTO debate_director_state(session_id) VALUES (?)', (session_id,))
+            connection.execute('UPDATE account_reply_reservations SET director_generation=(SELECT generation FROM debate_director_state WHERE session_id=?) WHERE id=?', (session_id,reservation_id))
+        if room:
+            connection.execute('UPDATE account_reply_reservations SET room_epoch=? WHERE id=?', (room['epoch'], reservation_id))
+            connection.execute('UPDATE debate_rooms SET lease_until=?,requested_role=NULL WHERE session_id=?', (int(time.time()) + 180, session_id))
         connection.commit()
     return reservation_id
 

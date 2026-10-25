@@ -37,7 +37,8 @@ def cleanup_attachments():
     with WRITE_LOCK:
         deleted = connection.execute(
             'DELETE FROM debate_attachments WHERE created_at<? AND NOT EXISTS '
-            '(SELECT 1 FROM debate_attachment_links l WHERE l.attachment_id=debate_attachments.id)',
+            '(SELECT 1 FROM debate_attachment_links l WHERE l.attachment_id=debate_attachments.id) AND NOT EXISTS '
+            "(SELECT 1 FROM debate_personal_drafts d,json_each(d.attachments_json) a WHERE json_extract(a.value,'$.id')=debate_attachments.id)",
             (int(time.time()) - ORPHAN_RETENTION_SECONDS,),
         ).rowcount
         connection.commit()
@@ -80,7 +81,9 @@ def link_attachments(connection, saved):
     for message in [*saved.get("messages", []), *saved.get("pendingUserMessages", [])]:
         attachments.extend(message.get("attachments", []))
     with WRITE_LOCK:
-        connection.execute('DELETE FROM debate_attachment_links WHERE session_id=?', (saved['id'],))
+        from .collaboration import room_for
+        if not room_for(connection, saved['id']):
+            connection.execute('DELETE FROM debate_attachment_links WHERE session_id=?', (saved['id'],))
         connection.executemany("INSERT OR IGNORE INTO debate_attachment_links VALUES (?,?)", [(item["id"], saved["id"]) for item in attachments])
         connection.commit()
 
@@ -226,7 +229,8 @@ def register_attachment_routes(app):
                 return jsonify(errors=['Attachment not found.']), 404
             # Never remove a file still referenced by a saved message or another draft.
             db.execute('DELETE FROM debate_attachments WHERE id=? AND NOT EXISTS '
-                       '(SELECT 1 FROM debate_attachment_links WHERE attachment_id=?)', (attachment_id, attachment_id))
+                       '(SELECT 1 FROM debate_attachment_links WHERE attachment_id=?) AND NOT EXISTS '
+                       "(SELECT 1 FROM debate_personal_drafts d,json_each(d.attachments_json) a WHERE json_extract(a.value,'$.id')=debate_attachments.id)", (attachment_id, attachment_id))
             db.commit()
         return '', 204
 

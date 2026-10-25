@@ -94,7 +94,7 @@ export function createAccount({ basePath, open, dialog, notify, changed, beforeS
     verification = null;
     const bonus = invitation ? `<p class="auth-invitation">${esc(invitation.name)} invited you. Verify your account and you both get <strong>${invitation.reward} extra AI replies</strong>.</p>` : "";
     if (mode === "register") {
-      open("A place for your ideas.", `${authBrand}${bonus}<form data-account-form="register">${field("Name", "name", "text", "", "nickname")}${avatarColorPicker({ name: "+" })}${field("Email", "email", "email", "", "email")}${password("Password", "password", "new-password")}<p class="field-help">At least 10 characters.</p>${submit("Create account")}</form><p class="auth-switch">Already have an account? <button data-account="sign-in">Log in</button></p>`, "account-dialog auth-dialog");
+      open("A place for your ideas.", `${authBrand}${bonus}<form data-account-form="register">${field("Name", "name", "text", "", "nickname")}${field("Email", "email", "email", "", "email")}${password("Password", "password", "new-password")}<p class="field-help">At least 10 characters.</p>${submit("Create account")}</form><p class="auth-switch">Already have an account? <button data-account="sign-in">Log in</button></p>`, "account-dialog auth-dialog");
     } else if (mode === "reset") {
       open("Reset your password.", `${authBrand}<p class="auth-intro">We’ll email you a verification code.</p><form data-account-form="reset">${field("Email", "email", "email", "", "email")}${submit("Send verification code")}</form><p class="auth-switch"><button data-account="sign-in">Back to log in</button></p>`, "account-dialog auth-dialog");
     } else {
@@ -358,7 +358,7 @@ export function createAccount({ basePath, open, dialog, notify, changed, beforeS
   dialog.addEventListener("input", event => {
     const invitationForm = event.target.closest('[data-account-form="invite"]');
     if (invitationForm) syncInviteForm(invitationForm);
-    const form = event.target.closest('[data-account-form="register"], [data-account-form="profile"]');
+    const form = event.target.closest('[data-account-form="profile"]');
     if (form && event.target.matches('[name="name"], [data-avatar-color-choice]')) syncAvatarColorPreview(form);
     const settingsForm = event.target.closest("[data-settings-panel]");
     if (settingsForm) syncSettingsForm(settingsForm);

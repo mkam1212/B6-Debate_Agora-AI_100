@@ -22,18 +22,25 @@ def token_matches(stored, token):
                 and hmac.compare_digest(stored, hashlib.sha256(token.encode()).hexdigest()))
 
 
-def require_session(session_id, *, edit=False):
+def require_session(session_id, *, edit=False, interact=False):
     saved = fetch_session(get_db(), session_id) if ID.fullmatch(session_id) else None
     if saved is None:
         raise AccountError("This conversation is unavailable.", 404)
+    # Opening an explicit viewing URL stays read-only, even for signed-in members.
+    token = request.headers.get("X-Debate-Share") or request.args.get("share", "")
+    if token and not edit and not interact:
+        row = get_db().execute("SELECT share_hash FROM debate_sessions WHERE id=?", (session_id,)).fetchone()
+        if token_matches(row['share_hash'], token):
+            return saved, 'viewer'
+        raise AccountError('This viewing link is no longer available.', 404)
     user = current_user()
     if user and saved["ownerId"] == user["id"]:
         return saved, "owner"
-    if not edit:
-        row = get_db().execute("SELECT share_hash FROM debate_sessions WHERE id=?", (session_id,)).fetchone()
-        token = request.headers.get("X-Debate-Share") or request.args.get("share", "")
-        if token_matches(row["share_hash"], token):
-            return saved, "viewer"
+    if user and not edit:
+        member = get_db().execute("SELECT 1 FROM debate_members WHERE session_id=? AND user_id=? AND state='active'", (session_id, user['id'])).fetchone()
+        if member:
+            return saved, "member"
+    if not edit and not interact:
         # Old capability URLs keep working for reading only. They can never grant ownership.
         if saved["ownerId"] is None and not saved["legacyDisabled"]:
             return saved, "legacy"
@@ -57,6 +64,8 @@ def saved_summary(saved):
 def session_response(saved, access):
     result = {key: value for key, value in saved.items() if key != "ownerId"}
     result.update(access=access, summary=saved_summary(saved))
+    from .debate_director import public_status
+    result['discussion'] = public_status(saved)
     if access == "owner":
         old = get_db().execute("SELECT s.legacy_disabled FROM debate_legacy_imports i JOIN debate_sessions s ON s.id=i.legacy_id WHERE i.session_id=? AND i.user_id=?", (saved["id"], saved["ownerId"])).fetchone()
         result["legacyLinkActive"] = bool(old is not None and not old["legacy_disabled"])
@@ -65,6 +74,9 @@ def session_response(saved, access):
     if access != "owner":
         result.pop("folderId", None)
         result.update(draft="", draftAttachments=[], pendingUserMessages=[])
+    from .collaboration import personal_session
+    user = current_user()
+    personal_session(result, saved, user['id'] if user else None, access)
     return result
 
 
@@ -97,7 +109,7 @@ def register_session_access_routes(app):
             response.headers["Cache-Control"] = "private, no-store"
             response.vary.add("Cookie")
             response.vary.add("X-Debate-Share")
-        if request.args.get("share"):
+        if request.args.get("share") or request.args.get("join"):
             response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
@@ -121,10 +133,13 @@ def register_session_access_routes(app):
         except ValueError:
             raise AccountError("Invalid page.") from None
         rows = get_db().execute(
-            "SELECT id,question,title,debate_started,created_at,updated_at,archived,folder_id FROM debate_sessions s "
-            "WHERE owner_id=? AND archived=?" + folder_clause + " AND (?='' OR instr(lower(title || ' ' || question),lower(?))>0 OR EXISTS "
+            "WITH visible AS (SELECT id,question,title,debate_started,created_at,updated_at,archived,folder_id,messages_json FROM debate_sessions WHERE owner_id=? UNION ALL "
+            "SELECT s.id,s.question,s.title,s.debate_started,s.created_at,s.updated_at,m.archived,m.folder_id,s.messages_json "
+            "FROM debate_sessions s JOIN debate_members m ON m.session_id=s.id WHERE m.user_id=? AND m.state='active') "
+            "SELECT id,question,title,debate_started,created_at,updated_at,archived,folder_id FROM visible s "
+            "WHERE archived=?" + folder_clause + " AND (?='' OR instr(lower(title || ' ' || question),lower(?))>0 OR EXISTS "
             "(SELECT 1 FROM json_each(s.messages_json) m WHERE instr(lower(json_extract(m.value,'$.body')),lower(?))>0)) "
-            "ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (user["id"], archived, *folder_params, query, query, query, offset),
+            "ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (user["id"], user["id"], archived, *folder_params, query, query, query, offset),
         ).fetchall()
         return jsonify(sessions=[{"id": r["id"], "question": r["title"] or r["question"], "started": bool(r["debate_started"]),
                                   "createdAt": r["created_at"], "updated": r["updated_at"], "archived": bool(r["archived"]), "folderId": r["folder_id"]} for r in rows[:50]],
@@ -177,10 +192,17 @@ def register_session_access_routes(app):
 
     @app.route(scoped_path(prefix, "api/debate/sessions/<session_id>/manage"), methods=["PATCH", "DELETE"])
     def manage_session(session_id):
-        _require_user()
-        require_session(session_id, edit=True)
+        user = _require_user()
+        _, access = require_session(session_id, interact=True)
         data = _body() if request.method == "PATCH" else {}
         connection = get_db()
+        if access == 'member':
+            if request.method != 'PATCH' or set(data) != {'archived'} or type(data['archived']) is not bool:
+                raise AccountError('Only the host can manage this conversation.', 403)
+            with WRITE_LOCK:
+                connection.execute("UPDATE debate_members SET archived=? WHERE session_id=? AND user_id=? AND state='active'", (int(data['archived']), session_id, user['id']))
+                connection.commit()
+            return jsonify(ok=True)
         with WRITE_LOCK:
             if request.method == "DELETE":
                 attachments = [r[0] for r in connection.execute("SELECT attachment_id FROM debate_attachment_links WHERE session_id=?", (session_id,))]
@@ -204,7 +226,7 @@ def register_session_access_routes(app):
     @app.post(scoped_path(prefix, "api/debate/sessions/<session_id>/feedback"))
     def conversation_feedback(session_id):
         user = _require_user()
-        require_session(session_id, edit=True)
+        require_session(session_id, interact=True)
         data = _body()
         if type(data.get("helpful")) is not bool:
             raise AccountError("Choose whether this was useful.")

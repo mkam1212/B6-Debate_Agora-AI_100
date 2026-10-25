@@ -1,10 +1,12 @@
 import { esc, icon, agentName, avatar, avatarColorPicker, randomAvatarColor, syncAvatarColorPreview } from "./ui.js?v=allowance-78";
-import { createAccount } from "./account.js?v=delivery-80";
+import { createAccount } from "./account.js?v=avatar-101";
 import { collectSources, trustedCitations } from "./sources.js?v=web-75";
 import { createAttachments } from "./attachments.js?v=delivery-80";
 import { isDialogBackdropClick, updateRecentHistory } from "./interaction-utils.js?v=nav-73";
-import { AGENT_TEMPLATES, createAgentTemplateDraft } from "./agent-templates.js?v=agent-editor-82";
-import { createFolders, captureFolderPanels, animateFolderPanels } from "./folders.js?v=folder-motion-88";
+import { AGENT_TEMPLATES, createAgentTemplateDraft, editedVoice } from "./agent-templates.js?v=voice-100";
+import { createFolders, captureFolderPanels, animateFolderPanels } from "./folders.js?v=multiplayer-92";
+
+import { createSharing } from "./sharing.js?v=share-102";
 
 const HISTORY_KEY = "agora-session-history-v1";
 const PROFILE_KEY = "agora-local-profile-v1";
@@ -22,7 +24,7 @@ const STARTERS = [
   ["rocket", "Should we launch early or wait for a more polished product?"],
 ];
 
-export function createWorkspace({ basePath, appPath, getState, beforeNavigate, navigateApp, routeChanged, beforeSignOut, sessionEnded, usageChanged, useQuestion, attachmentsChanged, saveAgent, removeAgent, generateAgent, refresh }) {
+export function createWorkspace({ basePath, appPath, getState, beforeNavigate, navigateApp, routeChanged, beforeSignOut, sessionEnded, usageChanged, syncCollaboration, useQuestion, attachmentsChanged, saveAgent, removeAgent, generateAgent, refresh }) {
   const sidebar = document.getElementById("workspace-sidebar");
   const dialog = document.getElementById("workspace-dialog");
   const toast = document.getElementById("workspace-toast");
@@ -78,7 +80,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
   });
   const account = createAccount({
     basePath, open, dialog, notify, changed: refresh, beforeSignOut, usageChanged,
-    afterSignOut: () => { historyItems = []; folders.reset(); closePopover(); dialog.close(); sessionEnded?.(); refresh(); window.location.replace(appPath); },
+    afterSignOut: () => { const token = new URL(location.href).searchParams.get("join"); historyItems = []; folders.reset(); closePopover(); dialog.close(); sessionEnded?.(); refresh(); window.location.replace(appPath + (token ? `?join=${encodeURIComponent(token)}` : "")); },
   });
   const folders = createFolders({ basePath, appPath, getUser: account.user, getState, open, dialog, notify, showPopover, closePopover, navigate: path => navigate(path, { force: true }), changed: refreshFolders });
   function refreshFolders() {
@@ -147,13 +149,14 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
   function recordSession(saved, created = false) {
     folders.observe(saved, created);
     if (saved.archived) { historyItems = historyItems.filter(item => item.id !== saved.id); return; }
-    if (saved.access && saved.access !== "owner") return;
+    if (saved.access && !["owner", "member"].includes(saved.access)) return;
     const item = { id: saved.id, question: saved.title || saved.question, started: saved.debateStarted, createdAt: saved.createdAt, updated: saved.updatedAt };
     const existing = historyItems.findIndex(value => value.id === saved.id);
     if (existing >= 0) historyItems[existing] = item;
     else historyItems.push(item);
     historyItems.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
   }
+  const sharing = createSharing({ basePath, appPath, getState, getUser: account.user, request: sessionRequest, open, dialog, notify, showPopover, closePopover, refresh, sync: async () => { await syncCollaboration?.(); await syncHistory(); }, ensureSignedIn: account.ensureSignedIn, switchAccount: () => account.handleAction({dataset:{account:"sign-out"},disabled:false}) });
   const ready = account.ready.then(() => syncHistory());
   function closePopover() {
     if (popover.matches(":popover-open")) popover.hidePopover();
@@ -168,6 +171,8 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     const keyboard = anchor.matches(":focus-visible");
     closePopover();
     popoverTrigger = anchor;
+    const parent = dialog.open ? dialog : document.body;
+    if (popover.parentElement !== parent) parent.append(popover);
     popover.className = `workspace-popover ${className}`;
     popover.innerHTML = body;
     popover.style.visibility = "hidden";
@@ -210,6 +215,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     window.location.assign(path);
   }
   function renderSidebar() {
+    sharing.syncMembers();
     const active = sidebar.contains(document.activeElement) ? document.activeElement : null;
     const focusKey = active ? { action: active.dataset.workspace, folder: active.dataset.folderId, session: active.dataset.sessionId } : null;
     const scrollTop = sidebar.querySelector(".recent-section")?.scrollTop || 0;
@@ -243,6 +249,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     dialog.className = `workspace-dialog ${className}`;
     dialog.innerHTML = `<div class="dialog-heading"><h2 id="workspace-dialog-title">${esc(title)}</h2><button class="icon-button" data-workspace="close" aria-label="Close">${icon("close")}</button></div>${body}`;
     if (!dialog.open) dialog.showModal();
+    if (className.includes("compact-confirm-dialog")) { const heading = dialog.querySelector("h2"); heading.tabIndex = -1; heading.focus({ preventScroll: true }); return; }
     [...dialog.querySelectorAll("input, textarea, button[data-workspace]:not([data-workspace=close])")]
       .find(control => !control.closest("[inert]") && control.getClientRects().length)?.focus({ preventScroll: true });
   }
@@ -290,18 +297,23 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       <label class="field">Perspective<input name="identity" value="${esc(role.identity || "")}" maxlength="96" placeholder="e.g. Optimist"></label>
       ${avatarColorPicker(role, index, { preview: false })}
       <label class="field">Personality<textarea name="prompt" rows="4" maxlength="1000" placeholder="How should this agent think and contribute?" required>${esc(role.prompt)}</textarea></label>
+      <label class="field agent-voice-field">Voice<input name="voiceDescription" value="${esc(role.voice?.description || '')}" maxlength="180" placeholder="e.g. Dry humor, quick replies, no speeches" autocomplete="off"></label>
       <p class="form-error" data-agent-error role="alert" hidden></p>
       <div class="dialog-actions">${!add ? `<button type="button" class="icon-button remove-agent-button" data-workspace="delete-agent" data-role-id="${esc(role.id)}" aria-label="Remove agent" title="Remove agent" ${state.roles.length <= 1 ? "disabled" : ""}>${icon("trash")}</button>` : ""}<span class="action-spacer"></span><button type="button" class="button button-secondary" data-workspace="close">Cancel</button><button type="submit" class="button button-primary">${add ? "Add agent" : "Save changes"}</button></div>
     </form>`, "polished-dialog agent-dialog");
     const form = dialog.querySelector('[data-workspace-form="agent"]');
+    form.agentVoice = role.voice || null;
     form.dataset.roleType = role.roleType || "Analyst";
     const draft = createAgentTemplateDraft({
       roleType: form.dataset.roleType,
       generate: generateAgent,
       existingNames: () => getState().roles.map(item => item.name),
-      readFields: () => Object.fromEntries(["name", "identity", "prompt"].map(field => [field, form.elements[field].value])),
+      readFields: () => Object.fromEntries(["name", "identity", "prompt", "voiceDescription"].map(field => [field, form.elements[field].value])),
       applyFields: values => {
-        for (const [field, value] of Object.entries(values)) form.elements[field].value = value;
+        for (const [field, value] of Object.entries(values)) {
+          if (field === 'voice') { form.agentVoice = value; form.elements.voiceDescription.value = value?.description || ''; }
+          else form.elements[field].value = value;
+        }
         syncAgentPreview(form);
       },
       changed: next => {
@@ -341,18 +353,10 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     }).join("")}</div>` : `<div class="sources-empty"><p>Sources will appear when an agent cites them.</p></div>`, "polished-dialog sources-dialog");
     if (items.length) dialog.querySelector(".dialog-heading h2").insertAdjacentHTML("beforeend", ` <span class="dialog-count">${items.length}</span>`);
   }
-  async function showShare() {
-    const state = getState();
-    if (!state.sessionId) { notify("Start a debate before sharing it."); return; }
-    if (state.readOnly) { notify("This is a read-only conversation."); return; }
-    try {
-      const status = await sessionRequest(`/${state.sessionId}/sharing`);
-      state.sharingEnabled = status.enabled; refresh();
-      open("Share debate", `<div class="share-content"><h3 class="share-topic" title="${esc(state.question)}">${esc(state.question)}</h3><p class="share-access">${icon("link")}Only you can edit. Shared links are view-only.</p><div data-share-controls>${status.enabled ? '<p class="dialog-note">A viewing link is active.</p>' : '<p class="dialog-note">Private until you create a viewing link.</p>'}<button class="dialog-primary share-copy-button" data-workspace="create-share">${icon("link")}<span>${status.enabled ? 'Create a new link' : 'Create viewing link'}</span></button>${status.enabled ? '<button class="dialog-text-button share-revoke" data-workspace="revoke-share">Turn off sharing</button>' : ''}</div>${state.legacyLinkActive ? '<div class="legacy-sharing-note"><p>An older viewing link still opens the original conversation.</p><button class="dialog-text-button" data-workspace="retire-legacy">Turn off the older link</button></div>' : ''}</div><div class="share-footer"><button class="dialog-text-button" type="button" data-workspace="export">${icon("download")}Download transcript</button><button class="dialog-text-button" data-workspace="manage">Manage debate</button></div>`, "polished-dialog share-dialog");
-    } catch (error) { notify(error.message); }
-  }
+  async function showShare() { await sharing.show(); }
   function showManage() {
     const state = getState();
+    if (state.access !== "owner") { void sharing.show(); return; }
     open("Manage debate", `<form data-workspace-form="rename"><label class="field">Title<input name="question" maxlength="2000" required value="${esc(state.title || state.question)}"></label><div class="dialog-actions"><button class="dialog-primary" type="submit">Save title</button></div></form><div class="manage-actions"><button class="dialog-text-button" data-workspace="folder-move-current">Move to folder</button><button class="dialog-text-button" data-workspace="archive">${state.archived ? 'Restore to Recent' : 'Archive debate'}</button><button class="dialog-text-button destructive" data-workspace="confirm-delete">Delete debate</button></div>`, "polished-dialog manage-dialog");
   }
   function exportTranscript() {
@@ -414,7 +418,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       try { await sessionRequest(`/${getState().sessionId}/manage`, "PATCH", { archived: !getState().archived }); window.location.assign(appPath); }
       catch (error) { notify(error.message); }
     }
-    else if (action === "confirm-delete") open("Delete this debate?", '<p class="dialog-note">The conversation and its shared links will be removed permanently.</p><div class="dialog-actions"><button class="button button-secondary" data-workspace="manage">Cancel</button><button class="dialog-primary destructive" data-workspace="delete">Delete debate</button></div>', "polished-dialog manage-dialog");
+    else if (action === "confirm-delete") open("Delete this debate?", '<p class="dialog-note">The conversation and its shared links will be removed permanently.</p><div class="dialog-actions"><button class="button button-secondary" data-workspace="manage">Cancel</button><button class="button button-primary" data-workspace="delete">Delete debate</button></div>', "polished-dialog folder-editor-dialog compact-confirm-dialog");
     else if (action === "delete") {
       if (!await beforeNavigate()) return;
       try { await sessionRequest(`/${getState().sessionId}/manage`, "DELETE"); window.location.assign(appPath); }
@@ -502,6 +506,8 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       if (form.dataset.templateBusy || form.dataset.saving) return;
       const error = form.querySelector("[data-agent-error]");
       const values = { name: String(data.get("name")).trim(), identity: String(data.get("identity")).trim(), prompt: String(data.get("prompt")).trim(), avatarColor: String(data.get("avatarColor")), roleType: form.dataset.roleType };
+      const voiceDescription = String(data.get('voiceDescription') || '').trim();
+      values.voice = editedVoice(voiceDescription, form.agentVoice);
       if (!values.name || !values.prompt) { error.textContent = "Add a name and instructions."; error.hidden = false; return; }
       const submit = form.querySelector('[type="submit"]'); submit.disabled = true;
       form.dataset.saving = "true";
@@ -529,5 +535,5 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       }
     }
   });
-  return { renderSidebar, renderSuggestions, syncRoute: folders.syncLocation, renderFolderChip: folders.chip, selectedFolderId: folders.selectedId, notify, sources, profile: currentProfile, isSignedIn: () => Boolean(account.user()), ensureSignedIn: account.ensureSignedIn, ensureReplyAvailable: account.ensureReplyAvailable, refreshUsage: account.refreshUsage, ready, recordSession, syncHistory, showSources, showAgentEditor, waitForAgentEditor, renderAttachments: attachments.render, uploading: attachments.busy };
+  return { renderSidebar, renderSuggestions, syncRoute: folders.syncLocation, renderFolderChip: folders.chip, selectedFolderId: folders.selectedId, notify, sources, profile: currentProfile, isSignedIn: () => Boolean(account.user()), ensureSignedIn: account.ensureSignedIn, ensureReplyAvailable: account.ensureReplyAvailable, refreshUsage: account.refreshUsage, ready, joinFromLocation: sharing.joinFromLocation, recordSession, syncHistory, showSources, showAgentEditor, waitForAgentEditor, renderAttachments: attachments.render, uploading: attachments.busy };
 }
