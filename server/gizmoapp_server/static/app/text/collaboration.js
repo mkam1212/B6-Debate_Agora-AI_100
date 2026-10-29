@@ -1,3 +1,4 @@
+import { agentAvatarId } from './agent-avatars.js?v=characters-104';
 import { requestJson, requestEventStream } from '../api.js?v=flow-77';
 import { discussionTurnDelay, conversationMention } from './interaction-utils.js?v=host-billing-94';
 
@@ -39,7 +40,7 @@ export function createCollaboration({ state, workspace, sessionApi, options, ren
       if (state.summaryText) state.summaryDirty = true;
     }
     state.messages = saved.messages;
-    state.roles = saved.participants;
+    state.roles = saved.participants.map(role => ({...role, avatarId:agentAvatarId(role)}));
     state.pendingUserMessages = [];
     state.savedParticipantReplyCount = saved.messages.filter(m => m.kind === 'participant').length;
     state.sessionRevisions.set(saved.id, saved.revision);

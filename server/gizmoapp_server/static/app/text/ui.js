@@ -1,3 +1,5 @@
+import { AGENT_AVATARS, agentAvatarId, agentAvatarSvg, isAgentAvatar } from './agent-avatars.js?v=characters-104';
+
 export const esc = (value) => String(value ?? "")
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -85,7 +87,18 @@ export function avatarStyle(person, index = 0) {
   return `background:rgb(${tint});color:${color}`;
 }
 export function avatar(role, index = 0, extra = "") {
+  if (!role?.isHuman && role?.kind !== 'person' && (role?.roleType || role?.kind === 'agent' || isAgentAvatar(role?.avatarId))) {
+    const color = getAvatarColor(role, index);
+    const tint = [1,3,5].map(offset => Math.round(parseInt(color.slice(offset, offset + 2),16) * .48 + 255 * .52)).join(',');
+    return `<span class="initial-avatar agent-avatar ${esc(extra)}" style="--agent-color:rgb(${tint})" ${role?.id ? `data-role-avatar="${esc(role.id)}"` : ''} aria-hidden="true">${agentAvatarSvg(agentAvatarId(role))}</span>`;
+  }
   return `<span class="initial-avatar ${esc(extra)}" style="${avatarStyle(role, index)}" ${role?.id ? `data-role-avatar="${esc(role.id)}"` : ""} aria-hidden="true">${esc(initials(role?.name))}</span>`;
+}
+export function agentAvatarPicker(role, index = 0, { disabled = false } = {}) {
+  const selected = agentAvatarId(role);
+  const person = { ...role, kind:'agent', avatarId:selected };
+  if (disabled) return avatar(person, index);
+  return `<details class="agent-avatar-picker"><summary aria-label="Change agent avatar" title="Change avatar"><span data-avatar-preview>${avatar(person, index)}</span><span class="avatar-edit-hint">${icon('edit')}</span></summary><div class="agent-avatar-panel"><fieldset><legend>Choose avatar</legend><div class="agent-avatar-options">${AGENT_AVATARS.map(item => `<label class="agent-avatar-choice" title="${item.label}"><input type="radio" name="avatarId" data-agent-avatar-choice value="${item.id}" aria-label="${item.label}" ${item.id === selected ? 'checked' : ''}><span>${avatar({kind:'agent',avatarId:item.id,avatarColor:getAvatarColor(person,index)})}</span></label>`).join('')}</div></fieldset>${avatarColorPicker(person,index,{preview:false})}</div></details>`;
 }
 export function avatarColorPicker(person, index = 0, { preview = true, disabled = false } = {}) {
   const selected = getAvatarColor(person, index);
@@ -96,5 +109,19 @@ export function syncAvatarColorPreview(form) {
   if (!form) return;
   const name = form.querySelector('[name="name"]')?.value || "+";
   const avatarColor = form.querySelector('[name="avatarColor"]:checked')?.value;
-  for (const preview of form.querySelectorAll("[data-avatar-preview]")) preview.innerHTML = avatar({ name, avatarColor });
+  const avatarId = form.querySelector('[name="avatarId"]:checked')?.value;
+  for (const preview of form.querySelectorAll("[data-avatar-preview]")) preview.innerHTML = avatar({ name, avatarColor, avatarId });
+  for (const choice of form.querySelectorAll('[data-agent-avatar-choice]')) choice.nextElementSibling.innerHTML = avatar({kind:'agent',avatarId:choice.value,avatarColor});
+}
+
+export function installAvatarPickerDismissal(root) {
+  root.addEventListener('pointerdown', event => {
+    for (const picker of root.querySelectorAll('.agent-avatar-picker[open]')) if (!picker.contains(event.target)) picker.open = false;
+  });
+  root.addEventListener('keydown', event => {
+    const picker = event.target.closest('.agent-avatar-picker[open]');
+    if (event.key === 'Escape' && picker) {
+      event.preventDefault(); event.stopPropagation(); picker.open = false; picker.querySelector('summary').focus();
+    }
+  }, true);
 }

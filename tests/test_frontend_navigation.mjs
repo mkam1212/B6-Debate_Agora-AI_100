@@ -216,3 +216,28 @@ test('reply updates leave an unchanged sidebar DOM intact; a changed selection r
   assert.equal(writes, 2);
   assert.equal(library.scrollTop, 180);
 });
+
+test('a shared setup save preserves the open avatar picker and focus, but changing roles closes it', () => {
+  const state={sessionId:'first',stage:'participants',selectedRoleId:'one',roles:[{},{}]};
+  let focused=0;
+  const input={name:'avatarId',value:'wry',focus:()=>{focused++;}};
+  let picker={open:true,contains:e=>e===input};
+  let setup={scrollTop:130};
+  let selectedId='one';
+  const roles={scrollTop:0,scrollLeft:0,children:state.roles,querySelector:()=>({dataset:{roleId:selectedId},getBoundingClientRect:()=>({top:0,bottom:10,left:0,right:10})}),getBoundingClientRect:()=>({top:0,bottom:100,left:0,right:100})};
+  const appView={querySelector:s=>s==='.role-list'?roles:s==='.participants-screen'?setup:s==='.agent-avatar-picker[open]'?(picker.open?picker:null):s==='.agent-avatar-picker'?picker:null,
+    querySelectorAll:()=>[],set innerHTML(_) {picker={open:false,contains:e=>e===input,querySelectorAll:()=>[input]};setup={scrollTop:0};}};
+  const context={state,appView,viewPositions:createViewPositions(),renderedViewKey:'setup',viewKey:()=>'setup',workspace:{renderSidebar(){}},
+    stageNavigation:{},document:{body:{dataset:{}},activeElement:input,querySelector:()=>null},location:{pathname:'/app/participants',search:''},
+    appNavigation:{sync(){}},renderParticipants:()=>'',renderSaveStatus:()=>'',renderStepper:()=>'',resizeComposer(){},resizeQuestionInput(){},renderSummaryDialog(){}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function render()'),source.indexOf('function syncRoleGenerationControls(')),context);
+  context.render();
+  assert.equal(picker.open,true);
+  assert.equal(focused,1);
+  assert.equal(setup.scrollTop,130);
+  state.selectedRoleId='two';
+  context.render();
+  assert.equal(picker.open,false);
+  assert.equal(focused,1);
+});

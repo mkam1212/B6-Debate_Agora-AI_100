@@ -1,3 +1,4 @@
+import { agentAvatarId, isAgentAvatar } from './agent-avatars.js?v=characters-104';
 // Starting points for the "Add agent" dialog. Each is a fallback profile for its role
 // type; the dialog asks the server for one tailored to the debate's question first.
 // The first three mirror the default agents (Avery, Jordan, Casey).
@@ -10,7 +11,7 @@ export const AGENT_TEMPLATES = [
 ];
 
 const ROLE_TYPES = new Set(AGENT_TEMPLATES.map(template => template.roleType));
-const PROFILE_FIELDS = ["name", "identity", "prompt"];
+const PROFILE_FIELDS = ["name", "identity", "prompt", "avatarId"];
 
 export function normalizedVoice(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.description !== 'string'
@@ -39,7 +40,7 @@ export function templateAgent(template, existingNames = []) {
     const ending = ` ${suffix}`;
     name = `${base.slice(0, 48 - ending.length).trimEnd()}${ending}`;
   }
-  return { name, identity: template.identity, prompt: template.prompt, roleType: template.roleType,
+  return { name, identity: template.identity, prompt: template.prompt, roleType: template.roleType, avatarId:agentAvatarId(template),
     ...(normalizedVoice(template.voice) ? { voice: normalizedVoice(template.voice) } : {}) };
 }
 
@@ -51,8 +52,9 @@ export function generatedAgent(role, expectedRoleType) {
   const prompt = typeof role.prompt === "string" ? role.prompt.trim() : "";
   if (!name || name.length > 48 || identity.length > 96 || !prompt || prompt.length > 1000 || !ROLE_TYPES.has(role.roleType)) return null;
   if (expectedRoleType && role.roleType !== expectedRoleType) return null;
+  if (role.avatarId != null && !isAgentAvatar(role.avatarId)) return null;
   if (role.voice != null && !normalizedVoice(role.voice)) return null;
-  return { name, identity, prompt, roleType: role.roleType, ...(role.voice ? {voice:normalizedVoice(role.voice)} : {}) };
+  return { name, identity, prompt, roleType: role.roleType, avatarId:agentAvatarId(role), ...(role.voice ? {voice:normalizedVoice(role.voice)} : {}) };
 }
 
 // Keep edits made during a request, and ignore results after this editor closes.

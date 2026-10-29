@@ -1,7 +1,8 @@
+import { agentAvatarId, isAgentAvatar, assignAgentAvatars } from './agent-avatars.js?v=characters-104';
 import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=allowance-78";
 import { requestEventStream, requestJson } from "../api.js?v=flow-77";
-import { icon, initials, agentName, avatar, avatarStyle, avatarColorPicker, randomAvatarColor, isAvatarColor } from "./ui.js?v=allowance-78";
-import { createWorkspace } from "./workspace.js?v=share-102";
+import { icon, initials, agentName, avatar, agentAvatarPicker, installAvatarPickerDismissal, randomAvatarColor, isAvatarColor } from "./ui.js?v=characters-104";
+import { createWorkspace } from "./workspace.js?v=characters-104";
 import { renderSummaryCopy } from "./summary-view.js?v=allowance-78";
 import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=web-75";
 import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=reasoned-exchange-98";
@@ -9,8 +10,10 @@ import { rememberDraft, recoverDraft, acknowledgeDraft } from "./drafts.js";
 import { rememberAttachments, recoverAttachments, acknowledgeAttachments, attachmentIds } from "./attachment-utils.js";
 import { createAppNavigation, createViewPositions } from "./navigation.js?v=navigation-87";
 
-import { createCollaboration } from "./collaboration.js?v=director-99";
+import { createCollaboration } from "./collaboration.js?v=characters-104";
 import { participantStack } from "./participant-stack.js?v=multiplayer-92";
+
+installAvatarPickerDismissal(document);
 
 const runtime = window.GizmoAppRuntime;
 const appView = document.getElementById("app-view");
@@ -81,11 +84,11 @@ const DEFAULT_ROLES = [
 
 function defaultRoles() {
   const colors = [];
-  return DEFAULT_ROLES.map(role => {
+  return assignAgentAvatars(DEFAULT_ROLES.map(role => {
     const avatarColor = randomAvatarColor(colors);
     colors.push(avatarColor);
     return { ...role, avatarColor };
-  });
+  }));
 }
 
 const esc = (value) => String(value ?? "")
@@ -361,7 +364,7 @@ function normalizeGeneratedRoles(payload) {
   const seenNames = new Set();
   const seenTypes = new Set();
   const colors = [];
-  return payload.roles.map((role) => {
+  return assignAgentAvatars(payload.roles.map((role) => {
     if (!role || typeof role !== "object" || Array.isArray(role)) {
       throw new Error("The role response contains an invalid participant.");
     }
@@ -400,7 +403,7 @@ function normalizeGeneratedRoles(payload) {
       avatar: AVATARS[avatarSeed % AVATARS.length],
       avatarColor,
     };
-  });
+  }));
 }
 
 function roleGenerationErrorMessage(error) {
@@ -711,10 +714,9 @@ function renderRoleList() {
 
 function renderRoleEditor(role) {
   return `<section class="role-editor" aria-label="Edit selected participant">
-    <div class="editor-heading"><div class="editor-identity">${avatar(role, state.roles.indexOf(role))}<h2 data-selected-role-name>${esc(role.name || "Unnamed participant")}</h2></div><button class="icon-button remove-agent-button" type="button" data-action="remove-role" aria-label="Remove agent" title="Remove agent" ${state.roles.length <= 1 || state.replyPending ? "disabled" : ""}>${icon("trash")}</button></div>
+    <div class="editor-heading"><div class="editor-identity">${agentAvatarPicker(role, state.roles.indexOf(role), { disabled: state.replyPending })}<h2 data-selected-role-name>${esc(role.name || "Unnamed participant")}</h2></div><button class="icon-button remove-agent-button" type="button" data-action="remove-role" aria-label="Remove agent" title="Remove agent" ${state.roles.length <= 1 || state.replyPending ? "disabled" : ""}>${icon("trash")}</button></div>
     <div class="field"><label for="role-name">Name</label><input id="role-name" type="text" data-role-field="name" maxlength="48" value="${esc(role.name)}" placeholder="Participant name" ${state.replyPending ? "disabled" : ""}></div>
     <div class="field"><label for="role-identity">Perspective</label><input id="role-identity" type="text" data-role-field="identity" maxlength="96" value="${esc(role.identity || "")}" placeholder="e.g. Optimist, economist, product designer" ${state.replyPending ? "disabled" : ""}></div>
-    ${avatarColorPicker(role, state.roles.indexOf(role), { disabled: state.replyPending })}
     <div class="field role-prompt-field"><label for="role-prompt">Personality & instructions</label><textarea id="role-prompt" data-role-field="prompt" rows="6" maxlength="1000" placeholder="How should this participant think and contribute?" ${state.replyPending ? "disabled" : ""}>${esc(role.prompt)}</textarea></div>
   </section>`;
 }
@@ -766,7 +768,7 @@ function renderMessage(message) {
     const author = humanMessageAuthor(message);
     return `<li class="message message-participant message-human${isOwnHumanMessage(message) ? " message-user" : ""}">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
   }
-  const role = state.roles.find(item => item.id === message.roleId) || { name: "Former agent" };
+  const role = state.roles.find(item => item.id === message.roleId) || { name: "Former agent", kind: "agent", id: message.roleId };
   return `<li class="message message-participant">${avatar(role, state.roles.indexOf(role))}<div class="message-copy"><div class="message-meta"><strong>${esc(agentName(role))}</strong></div><p>${renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
 }
 
@@ -1002,6 +1004,10 @@ function render() {
     selectedId: previousRoleList?.querySelector(".is-selected")?.dataset.roleId,
     count: previousRoleList?.children.length,
   };
+  const previousAvatarPicker = appView.querySelector('.agent-avatar-picker[open]');
+  const previousAvatarFocus = previousAvatarPicker?.contains(document.activeElement)
+    ? { name: document.activeElement.name, value: document.activeElement.value } : null;
+  const previousSetupScroll = appView.querySelector('.participants-screen')?.scrollTop || 0;
   const previousChatInput = appView.querySelector("[data-chat-input]");
   const preserveChatInputFocus = document.activeElement === previousChatInput;
   const previousSelection = preserveChatInputFocus
@@ -1027,6 +1033,21 @@ function render() {
         else if (selectedBounds.bottom > listBounds.bottom) roleList.scrollTop += selectedBounds.bottom - listBounds.bottom;
         if (selectedBounds.left < listBounds.left) roleList.scrollLeft -= listBounds.left - selectedBounds.left;
         else if (selectedBounds.right > listBounds.right) roleList.scrollLeft += selectedBounds.right - listBounds.right;
+      }
+    }
+  }
+  if (!changedView) {
+    const setup = appView.querySelector('.participants-screen');
+    if (setup) setup.scrollTop = previousSetupScroll;
+    // A shared-room save can redraw setup; keep an ongoing avatar choice open.
+    if (previousAvatarPicker && previousRoleScroll.selectedId === state.selectedRoleId) {
+      const picker = appView.querySelector('.agent-avatar-picker');
+      if (picker) {
+        picker.open = true;
+        if (previousAvatarFocus) {
+          const focused = [...picker.querySelectorAll('input')].find(input => input.name === previousAvatarFocus.name && input.value === previousAvatarFocus.value);
+          (focused || picker.querySelector('summary')).focus({preventScroll:true});
+        }
       }
     }
   }
@@ -1783,7 +1804,7 @@ function updateRoleSummary(role) {
     if (node.dataset.roleIdentity === role.id) node.textContent = roleIdentityLabel(role);
   }
   for (const node of appView.querySelectorAll("[data-role-avatar]")) {
-    if (node.dataset.roleAvatar === role.id) { node.textContent = initials(role.name); node.style.cssText = avatarStyle(role, state.roles.indexOf(role)); }
+    if (node.dataset.roleAvatar === role.id) node.outerHTML = avatar(role, state.roles.indexOf(role));
   }
   const selectedName = appView.querySelector("[data-selected-role-name]");
   if (selectedName && state.selectedRoleId === role.id) selectedName.textContent = role.name || "Unnamed participant";
@@ -1838,10 +1859,14 @@ function handleInput(event) {
 function handleChange(event) {
   const target = event.target;
   if (state.replyPending && !target.matches("[data-conversation-style]")) return;
-  if (target.matches("[data-avatar-color-choice]")) {
+  if (target.matches("[data-agent-avatar-choice], [data-avatar-color-choice]")) {
     const role = currentRole();
-    if (!role || !isAvatarColor(target.value)) return;
-    role.avatarColor = target.value;
+    const face = target.matches('[data-agent-avatar-choice]');
+    if (!role || !(face ? isAgentAvatar(target.value) : isAvatarColor(target.value))) return;
+    role.avatarId = face ? target.value : agentAvatarId(role);
+    if (!face) role.avatarColor = target.value;
+    const picker = target.closest('.agent-avatar-picker');
+    for (const choice of picker.querySelectorAll('[data-agent-avatar-choice]')) choice.nextElementSibling.innerHTML = avatar({kind:'agent',avatarId:choice.value,avatarColor:role.avatarColor});
     state.roleEditVersion += 1;
     updateRoleSummary(role);
     scheduleSessionSave(true);
@@ -2218,7 +2243,7 @@ async function restoreSession({ url = new URL(location.href), commit = null, isC
     state.sessionRevisions.set(saved.id, saved.revision);
     state.conflictedSessions.delete(saved.id);
     state.question = saved.question;
-    state.roles = saved.participants;
+    state.roles = saved.participants.map(role => ({...role, avatarId:agentAvatarId(role)}));
     state.roleEditVersion += 1;
     state.messages = saved.messages;
     state.savedParticipantReplyCount = countSavedParticipantReplies(saved.messages);
@@ -2320,7 +2345,7 @@ async function editAgents(roleId, add = false) {
 async function saveAgent(roleId, values) {
   if (state.readOnly || state.replyPending || !state.groupBuilt || !values.name || !values.prompt) return false;
   if (values.name.length > 48 || values.identity.length > 96 || values.prompt.length > 1000) return false;
-  if (!isAvatarColor(values.avatarColor)) return false;
+  if (!isAvatarColor(values.avatarColor) || !isAgentAvatar(values.avatarId)) return false;
   if (values.roleType && !ROLE_TYPES.includes(values.roleType)) return false;
   if (roleId) {
     const role = state.roles.find(item => item.id === roleId);
@@ -2344,12 +2369,12 @@ async function generateAgent(roleType) {
   const question = state.question.trim();
   if (!question) return null;
   const avoidNames = state.roles.map(role => role.name).slice(-MAX_RECENT_GENERATED_NAMES);
-  const existingParticipants = state.roles.map(({ name, identity = "", prompt = "", voice }) => ({ name, identity, prompt, ...(voice ? {voice} : {}) }));
+  const existingParticipants = state.roles.map(({ name, identity = "", prompt = "", voice, avatarId }) => ({ name, identity, prompt, avatarId, ...(voice ? {voice} : {}) }));
   const response = await requestJson(
     singleRoleGenerationApi(),
     jsonOptions("POST", { question, roleType, existingParticipants, ...(avoidNames.length ? { avoidNames } : {}) }, ROLE_GENERATION_TIMEOUT_MS),
   );
-  return response?.role ?? null;
+  return response?.role ? assignAgentAvatars([response.role], state.roles.map(agentAvatarId))[0] : null;
 }
 async function removeAgent(roleId) {
   if (state.replyPending || state.roles.length <= 1) return false;
@@ -2576,7 +2601,7 @@ window.setInterval(async () => {
     if (state.sessionId !== sessionId) return;
     const saved = result.session;
     if (saved.revision !== state.sessionRevisions.get(sessionId)) {
-      state.title = saved.customTitle || ""; state.question = saved.question; state.roles = saved.participants; state.messages = saved.messages;
+      state.title = saved.customTitle || ""; state.question = saved.question; state.roles = saved.participants.map(role => ({...role, avatarId:agentAvatarId(role)})); state.messages = saved.messages;
       state.savedParticipantReplyCount = countSavedParticipantReplies(saved.messages);
       state.discussion = saved.discussion || null;
       state.sessionRevisions.set(sessionId, saved.revision);

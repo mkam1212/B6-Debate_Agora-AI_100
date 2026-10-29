@@ -22,7 +22,7 @@ test('a template keeps its name unless an agent already uses it', () => {
 
 test('generated agents are accepted only when they fit the editor fields', async () => {
   assert.deepEqual(generatedAgent({ id: 'x', name: ' Priya ', identity: 'Transit rider', prompt: ' Weighs fares against service. ', roleType: 'Analyst' }),
-    { name: 'Priya', identity: 'Transit rider', prompt: 'Weighs fares against service.', roleType: 'Analyst' });
+    { name: 'Priya', identity: 'Transit rider', prompt: 'Weighs fares against service.', roleType: 'Analyst', avatarId: 'spark' });
   assert.equal(generatedAgent(null), null);
   assert.equal(generatedAgent({ name: '', identity: 'a', prompt: 'b' }), null);
   assert.equal(generatedAgent({ name: 'A', identity: 'a', prompt: '' }), null);

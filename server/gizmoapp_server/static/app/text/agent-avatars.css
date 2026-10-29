@@ -1,0 +1,36 @@
+.initial-avatar.agent-avatar { background: transparent; border: 0; border-radius: 0; color: #343541; width: 32px; height: 32px; }
+.agent-avatar svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.message .agent-avatar { width: 32px; height: 32px; margin-inline: -4px; }
+.mention-menu .agent-avatar { width: 28px; height: 28px; margin-inline: -2px; }
+.people-stack .agent-avatar { width: 34px; height: 34px; border: 0; filter: drop-shadow(0 1px 1px #faf9f6); }
+.agent-avatar-picker { position: relative; flex: 0 0 auto; line-height: 1; z-index: 2; }
+.agent-avatar-picker[open] { z-index: 8; }
+.agent-avatar-picker > summary { position: relative; display: grid; place-items: center; cursor: pointer; border-radius: 10px; list-style: none; padding: 2px; }
+.agent-avatar-picker > summary::-webkit-details-marker { display: none; }
+.agent-avatar-picker > summary:hover { background: #eaf0fb; }
+.agent-avatar-picker > summary:focus-visible { outline: 2px solid #246cf6; outline-offset: 3px; }
+.agent-avatar-picker .avatar-edit-hint { position: absolute; right: -3px; bottom: -2px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 6px; background: #f8f9fc; color: #8191ac; box-shadow: 0 1px 4px #26334612; }
+.avatar-edit-hint .ui-icon { width: 10px; height: 10px; }
+.agent-avatar-panel { position: absolute; top: calc(100% + 10px); left: 0; width: 274px; max-width: calc(100vw - 64px); padding: 12px; border-radius: 12px; background: #f9faff; box-shadow: 0 12px 36px #2537541c, 0 2px 8px #2537540a, inset 0 1px 0 #fff; animation: avatar-panel-in 140ms ease-out; }
+.agent-avatar-panel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.agent-avatar-panel legend { padding: 0 4px; margin-bottom: 7px; color: #8590a2; font-size: 12px; line-height: 18px; }
+.agent-avatar-options { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 2px; }
+.agent-avatar-choice { position: relative; cursor: pointer; min-width: 0; }
+.agent-avatar-choice input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.agent-avatar-choice > span { display: grid; place-items: center; min-height: 42px; border-radius: 9px; transition: background-color 140ms ease; }
+.agent-avatar-choice:hover > span { background: #eff2f8; }
+.agent-avatar-choice input:checked + span { background: #e5edff; }
+.agent-avatar-choice input:focus-visible + span { outline: 2px solid #246cf6; outline-offset: -2px; }
+.agent-avatar-panel .agent-avatar { width: 34px; height: 34px; }
+.agent-avatar-panel .avatar-color-picker { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #e6eaf2; }
+.agent-avatar-panel .avatar-color-options { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); width: 100%; gap: 0; }
+.agent-avatar-panel .avatar-color-swatch { width: 100%; height: 32px; }
+.agent-avatar-panel .avatar-color-swatch > span { width: 19px; height: 19px; }
+.agent-editor-identity .agent-avatar-picker { flex: 0 0 46px; }
+.editor-identity .agent-avatar-picker .agent-avatar { width: 38px; height: 38px; }
+.editor-identity .agent-avatar-panel .agent-avatar { width: 34px; height: 34px; }
+.role-editor { overflow: visible; }
+@media (min-width: 720px) { .role-editor { grid-template-rows: auto auto minmax(140px,200px); } }
+@keyframes avatar-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .agent-avatar-panel { animation: none; } .agent-avatar-choice > span { transition: none; } }
+@media (max-width: 480px) { .agent-avatar-options { grid-template-columns: repeat(6,minmax(0,1fr)); } .agent-avatar-choice > span { min-height: 44px; } }

@@ -10,10 +10,12 @@
   paid replies when rebasing draft saves.
 - `debate_director.py`, `debate_speech.py`: persistent stance/issue memory,
   validated turn plans and spoken delivery. Migration 20 stores completion state;
-  quiet outcomes save summaries and refund holds. New input reopens discussion.
-  Production enables it; provider fixtures opt in with `DEBATE_DIRECTOR_ENABLED=True`.
+  quiet outcomes summarize/refund; new input reopens discussion.
+  Fixtures opt in with `DEBATE_DIRECTOR_ENABLED=True`; production enables it.
 - `debate_roles.py`, `debate_voice.py`: generated speaking profiles, saved separately
   from viewpoints; `llm.py` supports optional role/speaker model settings.
+- `agent_avatars.py`, `static/app/text/agent-avatars.js`, `agent-avatars.css`:
+  local SVG avatars and picker; existing role-generation calls select stable IDs.
 - `session_access.py`, `attachments.py`, `agent_tools.py`: private histories,
   revocable viewing links, file ownership, retention and real web citations.
 - `collaboration.py`, `conversation_invites.py`: accepted membership, recipient-bound

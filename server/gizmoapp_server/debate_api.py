@@ -342,6 +342,9 @@ def _normalize_session_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             normalized_participant['voice'] = normalize_voice(participant['voice'])
         if "avatarColor" in participant:
             normalized_participant["avatarColor"] = normalize_avatar_color(participant["avatarColor"])
+        if "avatarId" in participant:
+            from .agent_avatars import normalize_agent_avatar
+            normalized_participant["avatarId"] = normalize_agent_avatar(participant["avatarId"])
         if "avatarSeed" in participant:
             avatar_seed = participant["avatarSeed"]
             if (
@@ -534,6 +537,9 @@ def _existing_participants(payload: dict[str, Any]) -> list[dict[str, str]]:
         if profile.get('voice') is not None:
             from .debate_voice import normalize_voice
             participants[-1]['voice'] = normalize_voice(profile['voice'])
+        if 'avatarId' in profile:
+            from .agent_avatars import normalize_agent_avatar
+            participants[-1]['avatarId'] = normalize_agent_avatar(profile['avatarId'])
     return participants
 
 

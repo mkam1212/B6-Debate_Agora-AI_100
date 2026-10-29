@@ -1,9 +1,9 @@
-import { esc, icon, agentName, avatar, avatarColorPicker, randomAvatarColor, syncAvatarColorPreview } from "./ui.js?v=allowance-78";
+import { esc, icon, agentName, avatar, agentAvatarPicker, randomAvatarColor, syncAvatarColorPreview } from "./ui.js?v=characters-104";
 import { createAccount } from "./account.js?v=avatar-101";
 import { collectSources, trustedCitations } from "./sources.js?v=web-75";
 import { createAttachments } from "./attachments.js?v=delivery-80";
 import { isDialogBackdropClick, updateRecentHistory } from "./interaction-utils.js?v=nav-73";
-import { AGENT_TEMPLATES, createAgentTemplateDraft, editedVoice } from "./agent-templates.js?v=voice-100";
+import { AGENT_TEMPLATES, createAgentTemplateDraft, editedVoice } from "./agent-templates.js?v=characters-104";
 import { createFolders, captureFolderPanels, animateFolderPanels } from "./folders.js?v=multiplayer-92";
 
 import { createSharing } from "./sharing.js?v=share-102";
@@ -287,15 +287,14 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
   }
   function showAgentEditor(roleId, add = false) {
     const state = getState();
-    const role = add ? { name: "", identity: "", prompt: "", avatarColor: randomAvatarColor(state.roles.map(item => item.avatarColor)) } : state.roles.find(item => item.id === roleId) || state.roles[0];
+    const role = add ? { name: "", identity: "", prompt: "", avatarId: "spark", avatarColor: randomAvatarColor(state.roles.map(item => item.avatarColor)) } : state.roles.find(item => item.id === roleId) || state.roles[0];
     if (!role) return;
     const index = add ? state.roles.length : state.roles.indexOf(role);
     open(add ? "Add agent" : "Edit agent", `<form data-workspace-form="agent" data-role-id="${add ? "" : esc(role.id)}">
-      <div class="agent-editor-identity"><span data-avatar-preview>${avatar({ ...role, name: role.name || "+" }, index)}</span><div><strong data-agent-name>${add ? "A new perspective" : esc(agentName(role))}</strong><span data-agent-perspective>${add ? "A fresh voice for this conversation." : esc(role.identity || "Debate participant")}</span></div></div>
+      <div class="agent-editor-identity">${agentAvatarPicker(role, index)}<div><strong data-agent-name>${add ? "A new perspective" : esc(agentName(role))}</strong><span data-agent-perspective>${add ? "A fresh voice for this conversation." : esc(role.identity || "Debate participant")}</span></div></div>
       ${add ? `<div class="agent-templates" role="group" aria-label="Thinking approach"><div class="agent-template-heading"><span class="agent-templates-label">Approach</span><span class="agent-template-status" data-agent-template-status role="status" hidden><span class="agent-template-spinner" aria-hidden="true"></span><span data-agent-template-status-text></span></span></div><div class="agent-template-list">${AGENT_TEMPLATES.map(template => `<button type="button" class="agent-template" data-workspace="agent-template" data-template-id="${esc(template.id)}" aria-pressed="false" title="${esc(template.description)}">${esc(template.identity)}</button>`).join("")}</div><p class="agent-template-description" data-agent-template-description>Choose an approach, or write your own.</p></div>` : ""}
       <label class="field">Name<input name="name" value="${esc(role.name)}" maxlength="48" placeholder="e.g. Maya" required autocomplete="off"></label>
       <label class="field">Perspective<input name="identity" value="${esc(role.identity || "")}" maxlength="96" placeholder="e.g. Optimist"></label>
-      ${avatarColorPicker(role, index, { preview: false })}
       <label class="field">Personality<textarea name="prompt" rows="4" maxlength="1000" placeholder="How should this agent think and contribute?" required>${esc(role.prompt)}</textarea></label>
       <label class="field agent-voice-field">Voice<input name="voiceDescription" value="${esc(role.voice?.description || '')}" maxlength="180" placeholder="e.g. Dry humor, quick replies, no speeches" autocomplete="off"></label>
       <p class="form-error" data-agent-error role="alert" hidden></p>
@@ -308,7 +307,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       roleType: form.dataset.roleType,
       generate: generateAgent,
       existingNames: () => getState().roles.map(item => item.name),
-      readFields: () => Object.fromEntries(["name", "identity", "prompt", "voiceDescription"].map(field => [field, form.elements[field].value])),
+      readFields: () => Object.fromEntries(["name", "identity", "prompt", "voiceDescription", "avatarId"].map(field => [field, form.elements[field].value])),
       applyFields: values => {
         for (const [field, value] of Object.entries(values)) {
           if (field === 'voice') { form.agentVoice = value; form.elements.voiceDescription.value = value?.description || ''; }
@@ -341,7 +340,8 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
   function syncAgentPreview(form) {
     if (!form) return;
     syncAvatarColorPreview(form);
-    form.querySelector("[data-agent-name]").textContent = form.elements.name.value.trim() || "A new perspective";
+    const name = form.elements.name.value.trim();
+    form.querySelector("[data-agent-name]").textContent = name ? agentName({name}) : "A new perspective";
     form.querySelector("[data-agent-perspective]").textContent = form.elements.identity.value.trim() || "A fresh voice for this conversation.";
   }
   function showSources() {
@@ -485,7 +485,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     const form = event.target.closest('[data-workspace-form="agent"]');
     if (form && agentEditor?.form === form) {
       agentEditor.draft.edit(event.target.name);
-      if (event.target.matches('[name="name"], [name="identity"], [data-avatar-color-choice]')) syncAgentPreview(form);
+      if (event.target.matches('[name="name"], [name="identity"], [data-avatar-color-choice], [data-agent-avatar-choice]')) syncAgentPreview(form);
     }
   });
   dialog.addEventListener("submit", async event => {
@@ -505,7 +505,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     if (form.dataset.workspaceForm === "agent") {
       if (form.dataset.templateBusy || form.dataset.saving) return;
       const error = form.querySelector("[data-agent-error]");
-      const values = { name: String(data.get("name")).trim(), identity: String(data.get("identity")).trim(), prompt: String(data.get("prompt")).trim(), avatarColor: String(data.get("avatarColor")), roleType: form.dataset.roleType };
+      const values = { name: String(data.get("name")).trim(), identity: String(data.get("identity")).trim(), prompt: String(data.get("prompt")).trim(), avatarColor: String(data.get("avatarColor")), avatarId: String(data.get("avatarId")), roleType: form.dataset.roleType };
       const voiceDescription = String(data.get('voiceDescription') || '').trim();
       values.voice = editedVoice(voiceDescription, form.agentVoice);
       if (!values.name || !values.prompt) { error.textContent = "Add a name and instructions."; error.hidden = false; return; }

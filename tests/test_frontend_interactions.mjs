@@ -1,3 +1,4 @@
+import { isAgentAvatar, assignAgentAvatars, agentAvatarId } from '../server/gizmoapp_server/static/app/text/agent-avatars.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -176,8 +177,8 @@ test('the setup add button opens the shared editor without inserting a blank par
 
 test('a new agent retains its selected approach and shared viewers cannot add agents', async () => {
   const state = baseState({ groupBuilt: true, nextRoleId: 2, roleEditVersion: 0, sessionId: '' });
-  const values = { name: 'Priya', identity: 'Transit rider', prompt: 'Check service gaps.', avatarColor: '#246cf6', roleType: 'Skeptic' };
-  const run = loadFunction('async function saveAgent(', 'async function generateAgent(', { state, MAX_PARTICIPANTS: 16, ROLE_TYPES: ['Analyst', 'Skeptic'], isAvatarColor: () => true, initials: name => name[0], invalidateRoleGeneration: () => {}, render: () => {} });
+  const values = { name: 'Priya', identity: 'Transit rider', prompt: 'Check service gaps.', avatarColor: '#246cf6', avatarId: 'wry', roleType: 'Skeptic' };
+  const run = loadFunction('async function saveAgent(', 'async function generateAgent(', { state, MAX_PARTICIPANTS: 16, ROLE_TYPES: ['Analyst', 'Skeptic'], isAgentAvatar, isAvatarColor: () => true, initials: name => name[0], invalidateRoleGeneration: () => {}, render: () => {} });
   assert.equal(await run('', values), true);
   assert.equal(state.roles.at(-1).roleType, 'Skeptic');
   state.readOnly = true;
@@ -189,7 +190,7 @@ test('a new agent retains its selected approach and shared viewers cannot add ag
 test('new agent generation includes existing perspectives without forwarding unrelated state', async () => {
   const state = baseState({ roles: [{ id: 'one', name: 'Grace', identity: 'Policy analyst', prompt: 'Check evidence.', privateValue: 'excluded' }] });
   let payload;
-  const run = loadFunction('async function generateAgent(', 'async function removeAgent(', { state, MAX_RECENT_GENERATED_NAMES: 12, ROLE_GENERATION_TIMEOUT_MS: 60000, singleRoleGenerationApi: () => '/generate-one', jsonOptions: (_method, data) => data, requestJson: async (_url, data) => { payload = data; return { role: { name: 'Priya' } }; } });
+  const run = loadFunction('async function generateAgent(', 'async function removeAgent(', { state, MAX_RECENT_GENERATED_NAMES: 12, ROLE_GENERATION_TIMEOUT_MS: 60000, assignAgentAvatars, agentAvatarId, singleRoleGenerationApi: () => '/generate-one', jsonOptions: (_method, data) => data, requestJson: async (_url, data) => { payload = data; return { role: { name: 'Priya' } }; } });
   await run('Skeptic');
   assert.equal(payload.roleType, 'Skeptic');
   assert.deepEqual(JSON.parse(JSON.stringify(payload.existingParticipants)), [{ name: 'Grace', identity: 'Policy analyst', prompt: 'Check evidence.' }]);
