@@ -7,7 +7,7 @@ import { AGENT_TEMPLATES, createAgentTemplateDraft, editedVoice } from "./agent-
 import { createFolders, captureFolderPanels, animateFolderPanels } from "./folders.js?v=multiplayer-92";
 
 import { createSharing } from "./sharing.js?v=share-102";
-import { renderDemoSidebar } from "./demo-view.js?v=demo-107";
+import { renderDemoSidebar, renderDemoAgentDetails } from "./demo-view.js?v=demo-agents-109";
 
 const HISTORY_KEY = "agora-session-history-v1";
 const PROFILE_KEY = "agora-local-profile-v1";
@@ -287,6 +287,14 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
   function renderSuggestions() {
     return `<ul class="question-suggestions" id="question-suggestions" aria-label="Suggested questions">${STARTERS.map(([symbol, question], index) => `<li><button type="button" data-workspace="starter" data-index="${index}" ${getState().roleGenerationPending ? "disabled" : ""}><span class="suggestion-icon suggestion-icon-${symbol}" aria-hidden="true">${icon(symbol)}</span><span class="suggestion-label">${esc(question)}</span>${icon("right", "suggestion-arrow")}</button></li>`).join("")}</ul>`;
   }
+  function showAgentDetails(roleId) {
+    const state = getState();
+    if (!state.demo) return;
+    const role = state.roles.find(item => item.id === roleId);
+    if (!role) return;
+    open("Agent details", renderDemoAgentDetails(role, state.roles.indexOf(role)), "polished-dialog agent-dialog demo-agent-dialog");
+    dialog.querySelector('.dialog-heading button').focus({ preventScroll: true });
+  }
   function showAgentEditor(roleId, add = false) {
     const state = getState();
     const role = add ? { name: "", identity: "", prompt: "", avatarId: "spark", avatarColor: randomAvatarColor(state.roles.map(item => item.avatarColor)) } : state.roles.find(item => item.id === roleId) || state.roles[0];
@@ -537,5 +545,5 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       }
     }
   });
-  return { renderSidebar, renderSuggestions, syncRoute: folders.syncLocation, renderFolderChip: folders.chip, selectedFolderId: folders.selectedId, notify, sources, profile: currentProfile, isSignedIn: () => Boolean(account.user()), ensureSignedIn: account.ensureSignedIn, ensureReplyAvailable: account.ensureReplyAvailable, refreshUsage: account.refreshUsage, ready, joinFromLocation: sharing.joinFromLocation, recordSession, syncHistory, showSources, showAgentEditor, waitForAgentEditor, renderAttachments: attachments.render, uploading: attachments.busy };
+  return { renderSidebar, renderSuggestions, syncRoute: folders.syncLocation, renderFolderChip: folders.chip, selectedFolderId: folders.selectedId, notify, sources, profile: currentProfile, isSignedIn: () => Boolean(account.user()), ensureSignedIn: account.ensureSignedIn, ensureReplyAvailable: account.ensureReplyAvailable, refreshUsage: account.refreshUsage, ready, joinFromLocation: sharing.joinFromLocation, recordSession, syncHistory, showSources, showAgentDetails, showAgentEditor, waitForAgentEditor, renderAttachments: attachments.render, uploading: attachments.busy };
 }

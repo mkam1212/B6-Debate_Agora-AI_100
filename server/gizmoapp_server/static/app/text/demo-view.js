@@ -1,20 +1,31 @@
-import { esc, icon } from './ui.js?v=characters-104';
+import { esc, icon, avatar, agentName } from './ui.js?v=characters-104';
 import { renderCitedText, trustedCitations } from './sources.js?v=web-75';
-import { DEMO_QUERY, DEMO_TITLE } from './demo-conversation.js?v=demo-107';
+import { DEMO_QUERY, DEMO_TITLE } from './demo-conversation.js?v=demo-agents-109';
 
 export function renderDemoSidebar(appPath, selected) {
-  return `<a class="sidebar-demo${selected ? ' is-current' : ''}" data-workspace="session" href="${esc(appPath)}/debate?demo=${DEMO_QUERY}" ${selected ? 'aria-current="page"' : ''} title="${esc(DEMO_TITLE)}">${icon('chat')}<span>Example debate</span><small>Demo</small></a>`;
+  return `<div class="recent-item filed-session sidebar-demo${selected ? ' is-current' : ''}"><a class="filed-session-link" data-workspace="session" href="${esc(appPath)}/debate?demo=${DEMO_QUERY}" ${selected ? 'aria-current="page"' : ''} title="${esc(DEMO_TITLE)}"><span>${esc(DEMO_TITLE)}</span></a></div>`;
 }
 
 export function renderDemoIntro() {
   return `<li class="demo-intro"><div class="demo-caption"><span class="demo-badge">Demo</span><span>Fictional group · Prewritten replies</span></div><p>A Friday deadline. An AI-built app. Three very different takes.</p><nav class="demo-shortcuts" aria-label="Explore the demo"><button data-action="demo-jump" data-demo-target="demo-05">${icon('at')}Mentions</button><button data-action="demo-jump" data-demo-target="demo-06">${icon('globe')}Web search</button><button data-action="summary">${icon('document')}Summary</button></nav></li>`;
 }
 
+export function renderDemoAgentDetails(role, index) {
+  return `<form data-workspace-form="agent-details">
+    <div class="agent-editor-identity">${avatar(role, index)}<div><strong>${esc(agentName(role))}</strong><span>${esc(role.identity)}</span></div></div>
+    <label class="field">Name<input value="${esc(role.name)}" readonly></label>
+    <label class="field">Perspective<input value="${esc(role.identity)}" title="${esc(role.identity)}" readonly></label>
+    <label class="field">Personality<textarea rows="4" readonly>${esc(role.prompt)}</textarea></label>
+    <label class="field agent-voice-field">Voice<textarea rows="2" readonly>${esc(role.voice?.description || '')}</textarea></label>
+    <div class="dialog-actions"><button type="button" class="button button-primary" data-workspace="close">Done</button></div>
+  </form>`;
+}
+
 export function renderDemoText(message, roles) {
   // Match only known display names; escape first and never accept markup from the fixture.
-  const names = new Set(roles.map(role => `${role.name}.ai`));
+  const names = new Map(roles.map(role => [`${role.name}.ai`, role]));
   return renderCitedText(message.body, message.citations).replace(/@([A-Za-z]+\.ai)\b/g,
-    (match, name) => names.has(name) ? `<span class="demo-mention">${match}</span>` : match);
+    (match, name) => names.has(name) ? `<button type="button" class="demo-mention" data-action="view-agent" data-role-id="${esc(names.get(name).id)}" aria-label="View ${esc(name)}">${match}</button>` : match);
 }
 
 export function renderDemoSearch(message) {

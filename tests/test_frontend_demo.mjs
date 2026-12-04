@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createDemoConversation, DEMO_ID, isDemoRoute } from '../server/gizmoapp_server/static/app/text/demo-conversation.js';
-import { renderDemoSidebar, renderDemoIntro, renderDemoText, renderDemoSearch } from '../server/gizmoapp_server/static/app/text/demo-view.js';
+import { renderDemoSidebar, renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoAgentDetails } from '../server/gizmoapp_server/static/app/text/demo-view.js';
 import { collectSources, trustedCitations } from '../server/gizmoapp_server/static/app/text/sources.js';
 import { isAgentAvatar } from '../server/gizmoapp_server/static/app/text/agent-avatars.js';
 
@@ -29,13 +29,38 @@ test('demo source and mention rendering escapes content and labels searches as s
   const demo = createDemoConversation();
   const html = renderDemoText({ body: '<img src=x onerror=alert(1)> @June.ai @Unknown.ai' }, demo.roles);
   assert.ok(!html.includes('<img'));
-  assert.match(html, /<span class="demo-mention">@June.ai<\/span>/);
-  assert.ok(!html.includes('<span class="demo-mention">@Unknown'));
+  assert.match(html, /<button[^>]+data-role-id="demo-june"[^>]*>@June.ai<\/button>/);
+  assert.ok(!html.includes('>@Unknown.ai</button>'));
   const search = renderDemoSearch(demo.messages.find(message => message.demoSearch));
   assert.match(search, /Scripted search · real reference page/);
   assert.match(search, /rel="noopener noreferrer"/);
   assert.ok(!search.includes('Searching the web'));
   assert.match(renderDemoIntro(), /Fictional group · Prewritten replies/);
+});
+
+test('each demo role opens its own read-only card without mutating the fixture or entering editing', () => {
+  const state=createDemoConversation(), before=structuredClone(state);
+  const opened=[];
+  const workspaceSource=readFileSync(new URL('../server/gizmoapp_server/static/app/text/workspace.js',import.meta.url),'utf8');
+  const scope={getState:()=>state,renderDemoAgentDetails,open:(...args)=>opened.push(args),dialog:{querySelector:()=>({focus(){}})}};
+  vm.createContext(scope);
+  vm.runInContext(workspaceSource.slice(workspaceSource.indexOf('  function showAgentDetails('),workspaceSource.indexOf('  function showAgentEditor(')),scope);
+  for(const role of state.roles){
+    scope.showAgentDetails(role.id);
+    const [title,html,style]=opened.at(-1);
+    assert.equal(title,'Agent details');
+    assert.match(style,/polished-dialog agent-dialog/);
+    assert.ok(html.includes(role.identity)&&html.includes(role.prompt)&&html.includes(role.voice.description));
+    assert.ok([...html.matchAll(/<(?:input|textarea)\b[^>]*>/g)].every(([tag])=>tag.includes('readonly')));
+    assert.doesNotMatch(html,/data-workspace-form="agent"|type="submit"|delete-agent|agent-avatar-picker/);
+  }
+  assert.deepEqual(state,before);
+  scope.showAgentDetails('unknown');
+  assert.equal(opened.length,3);
+  state.demo=false;scope.showAgentDetails(state.roles[0].id);
+  assert.equal(opened.length,3);
+  const unsafe=renderDemoAgentDetails({...before.roles[0],identity:'<img src=x>',prompt:'</textarea><script>bad()</script>'},0);
+  assert.doesNotMatch(unsafe,/<img|<script/);
 });
 
 test('entry stays under the mount path and only the known demo route is recognized', () => {

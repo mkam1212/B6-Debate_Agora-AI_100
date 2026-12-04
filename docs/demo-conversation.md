@@ -1,7 +1,8 @@
 # Public example conversation
 
-The website sidebar shows **Example debate** to guests and all signed-in users,
-including new accounts. `/app/debate?demo=class-project` opens the same read-only,
+The website sidebar shows the example's question as a normal conversation row,
+without an icon or badge, to guests and all signed-in users, including new accounts.
+`/app/debate?demo=class-project` opens the same read-only,
 prewritten example, scoped under the configured mount prefix. It is a virtual
 conversation: no database rows, wallet use, provider calls, live search or emails.
 It never appears in private Recent/folders or server exports. The pinned school
@@ -10,7 +11,10 @@ client and existing API response shapes are unchanged.
 `static/app/text/demo-conversation.js` owns the fictional scenario, character
 profiles and summary. `demo-view.js` and `demo.css` add the sidebar link, mention
 highlights, expandable search examples and outcome card to the existing renderer.
-The demo has no composer, pause/resume, editing, copying into accounts or sharing
+The demo's agent rows, message portraits/names and mentions open the existing
+agent card layout with read-only name, perspective, personality and voice fields.
+The card never enters the editing, generation or saving flow. The demo has no
+composer, pause/resume, editing, copying into accounts or sharing
 controls. Its summary is fixed; viewing it cannot generate a paid summary. The
 shared-session polling loop explicitly excludes demos. Start your own opens the
 ordinary blank conversation flow and keeps its normal authentication requirements.

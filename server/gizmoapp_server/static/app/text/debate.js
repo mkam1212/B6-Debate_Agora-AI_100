@@ -2,9 +2,9 @@ import { agentAvatarId, isAgentAvatar, assignAgentAvatars } from './agent-avatar
 import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=allowance-78";
 import { requestEventStream, requestJson } from "../api.js?v=flow-77";
 import { icon, initials, agentName, avatar, agentAvatarPicker, installAvatarPickerDismissal, randomAvatarColor, isAvatarColor } from "./ui.js?v=characters-104";
-import { createWorkspace } from "./workspace.js?v=demo-107";
-import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=demo-107";
-import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=demo-107";
+import { createWorkspace } from "./workspace.js?v=demo-agents-109";
+import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=demo-agents-109";
+import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=demo-agents-109";
 import { renderSummaryCopy } from "./summary-view.js?v=allowance-78";
 import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=web-75";
 import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=reasoned-exchange-98";
@@ -661,7 +661,7 @@ function conversationStyle() {
   return state.pendingConversationStyle || /\n\n\[Conversation style: (\w+)\]/.exec(state.roles[0]?.prompt || "")?.[1] || "Balanced";
 }
 function renderDock() {
-  const viewingAgents = state.readOnly || state.access === "member";
+  const viewingAgents = !state.demo && (state.readOnly || state.access === "member");
   const canEdit = state.access === "owner" && !state.readOnly && state.groupBuilt && !state.replyPending && !state.collaboration?.busy && !state.roleGenerationPending;
   const shown = participantStack(state.collaboration?.members || [], state.roles);
   const participantName = person => person.kind === "agent" ? agentName(person) : person.name;
@@ -673,7 +673,7 @@ function renderDock() {
     </section>
     <section class="dock-card agents-card" aria-labelledby="agents-title">
       <div class="card-heading"><h2 id="agents-title">Agents <span class="count-badge">${state.roles.length}</span></h2></div><p class="agent-transparency" title="These are simulated perspectives using a shared AI model. Agreement between agents is not independent verification.">${state.demo ? 'Scripted AI perspectives' : 'AI perspectives · shared model'}</p>
-      <ul class="dock-agents">${state.roles.map((role, index) => `<li>${viewingAgents ? '<div class="dock-agent-row viewer-agent">' : `<button class="dock-agent-row" data-action="edit-agents" data-role-id="${esc(role.id)}" aria-label="Edit ${esc(agentName(role))}" ${canEdit ? "" : "disabled"}>`}${avatar(role, index)}<span class="dock-agent-copy"><strong data-role-name="${esc(role.id)}">${esc(agentName(role))}</strong><span data-role-identity="${esc(role.id)}">${esc(roleIdentityLabel(role))}</span></span>${viewingAgents ? '</div>' : `${icon("more")}</button>`}</li>`).join("")}</ul>
+      <ul class="dock-agents">${state.roles.map((role, index) => `<li>${viewingAgents ? '<div class="dock-agent-row viewer-agent">' : `<button class="dock-agent-row" data-action="${state.demo ? 'view-agent' : 'edit-agents'}" data-role-id="${esc(role.id)}" aria-label="${state.demo ? 'View' : 'Edit'} ${esc(agentName(role))}" ${state.demo || canEdit ? "" : "disabled"}>`}${avatar(role, index)}<span class="dock-agent-copy"><strong data-role-name="${esc(role.id)}">${esc(agentName(role))}</strong><span data-role-identity="${esc(role.id)}">${esc(roleIdentityLabel(role))}</span></span>${viewingAgents ? '</div>' : `${icon("more")}</button>`}</li>`).join("")}</ul>
       ${!state.readOnly && state.access === "owner" ? `<button class="add-agent" data-action="dock-add-role" ${canEdit && state.roles.length < MAX_PARTICIPANTS ? "" : "disabled"}>${icon("plus")}Add agent</button>` : ''}
       ${state.demo ? '' : `<div class="style-control conversation-style-control"><label for="conversation-style">Conversation style</label><div class="select-shell conversation-style-select"><select id="conversation-style" data-conversation-style ${state.groupBuilt && !state.readOnly && state.access === "owner" && !state.collaboration?.busy ? "" : "disabled"}>${Object.keys(CONVERSATION_STYLES).map(style => `<option ${conversationStyle() === style ? "selected" : ""}>${style}</option>`).join("")}</select>${icon("right")}</div></div>`}
     </section>
@@ -775,7 +775,10 @@ function renderMessage(message) {
     return `<li class="message message-participant message-human${isOwnHumanMessage(message) ? " message-user" : ""}" ${state.demo ? `data-demo-message="${esc(message.id)}"` : ''}>${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${state.demo ? renderDemoText(message, state.roles) : esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
   }
   const role = state.roles.find(item => item.id === message.roleId) || { name: "Former agent", kind: "agent", id: message.roleId };
-  return `<li class="message message-participant" ${state.demo ? `data-demo-message="${esc(message.id)}"` : ''}>${avatar(role, state.roles.indexOf(role))}<div class="message-copy"><div class="message-meta"><strong>${esc(agentName(role))}</strong></div>${state.demo ? renderDemoSearch(message) : ''}<p>${state.demo ? renderDemoText(message, state.roles) : renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
+  const portrait = avatar(role, state.roles.indexOf(role));
+  const name = `<strong>${esc(agentName(role))}</strong>`;
+  const viewControl = `type="button" data-action="view-agent" data-role-id="${esc(role.id)}" aria-label="View ${esc(agentName(role))}"`;
+  return `<li class="message message-participant" ${state.demo ? `data-demo-message="${esc(message.id)}"` : ''}>${state.demo ? `<button class="demo-agent-avatar" ${viewControl}>${portrait}</button>` : portrait}<div class="message-copy"><div class="message-meta">${state.demo ? `<button class="demo-agent-name" ${viewControl}>${name}</button>` : name}</div>${state.demo ? renderDemoSearch(message) : ''}<p>${state.demo ? renderDemoText(message, state.roles) : renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
 }
 
 function renderStreamingReply() {
@@ -1990,6 +1993,8 @@ async function handleClick(event) {
     button.setAttribute("aria-pressed", String(state.customizeFirst));
     button.title = state.customizeFirst ? "Customize agents: on" : "Customize agents: off";
     button.innerHTML = icon("agent-customize");
+  } else if (action === "view-agent" && state.demo) {
+    workspace.showAgentDetails(button.dataset.roleId);
   } else if (action === "edit-agents" || action === "dock-add-role") {
     void editAgents(button.dataset.roleId, action === "dock-add-role");
   } else if (action === "return-debate") {

@@ -1,11 +1,6 @@
 /* The public example uses the conversation layout, quiet blue pills, and local characters. */
-.sidebar-demo { display: flex; align-items: center; flex-shrink: 0; gap: 10px; min-width: 0; min-height: var(--folder-item-height, 36px); padding: 7px 9px; margin: 12px -8px 0; border-radius: 999px; color: #657187; font-size: 13px; text-decoration: none; transition: background-color .15s, color .15s; }
-.sidebar-demo > .ui-icon { width: 17px; height: 17px; color: #8e9bb0; }
-.sidebar-demo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-demo small { margin-left: auto; color: #8a96aa; font-size: 10px; }
-.sidebar-demo:hover { background: #edf0f7; }
-.sidebar-demo.is-current { color: var(--folder-selected-ink); background: var(--folder-selected-surface); }
-.sidebar-demo.is-current > .ui-icon, .sidebar-demo.is-current small { color: inherit; }
+.sidebar-demo { flex-shrink: 0; margin: 12px 0 0; }
+.sidebar-demo > .filed-session-link { grid-column: 1 / -1; }
 .demo-intro { padding: 0 0 20px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .demo-caption { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .demo-badge { padding: 3px 9px; color: #326cce; background: #eaf0fc; border-radius: 999px; }
@@ -15,6 +10,14 @@
 .demo-shortcuts button:hover { color: #326cce; background: #eaf0fc; }
 .demo-shortcuts .ui-icon { width: 14px; height: 14px; }
 .demo-mention { color: #326cce; background: #eaf0fc; padding: 1px 4px; border-radius: 5px; white-space: nowrap; }
+.demo-mention:hover { background: #e1eafa; }
+.demo-agent-avatar { display: inline-flex; align-items: flex-start; align-self: flex-start; flex-shrink: 0; padding: 0; border-radius: 8px; }
+.demo-agent-name { min-width: 0; max-width: 100%; padding: 0; color: inherit; font: inherit; text-align: left; }
+.demo-agent-name strong { display: block; }
+.demo-agent-name:hover { color: #326cce; }
+.demo-agent-avatar:focus-visible, .demo-agent-name:focus-visible, .demo-mention:focus-visible { outline: 2px solid #326cce; outline-offset: 3px; }
+.polished-dialog.demo-agent-dialog .field textarea { resize: none; }
+.polished-dialog.demo-agent-dialog .agent-voice-field textarea { min-height: 78px; }
 .demo-search { margin: 0 0 12px; max-width: 480px; border: 1px solid #e1e6ef; border-radius: 12px; background: #ffffff85; font-size: 12px; }
 .demo-search summary { display: flex; align-items: center; gap: 7px; padding: 9px 12px; list-style: none; color: #647087; cursor: pointer; }
 .demo-search summary::-webkit-details-marker { display: none; }
@@ -40,7 +43,6 @@
 .debate-body[data-demo="true"] .room-card { min-height: 0; }
 [data-demo-message] { scroll-margin-top: 16px; }
 @media(max-width:719px) {
-  .sidebar-demo { min-height: var(--folder-item-height, 32px); }
   .demo-intro { padding-bottom: 16px; }
   .demo-caption { font-size: 11px; }
   .demo-outcome { padding: 16px; margin-left: 0; }
