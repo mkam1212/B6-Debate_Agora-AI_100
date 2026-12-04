@@ -4,11 +4,19 @@
 
 | Destination | URL |
 | --- | --- |
+| Short domain (redirects to the website) | https://debate-agora.app/ |
 | Website | https://debate-agora.beringtech.com/ |
 | Workspace | https://debate-agora.beringtech.com/app |
 | Readiness check | https://debate-agora.beringtech.com/readyz |
 
 The application is hosted on AWS Lightsail. Cloudflare proxies the public domain to Nginx over HTTPS; Nginx forwards application requests to Gunicorn on the server's loopback interface. Flask serves the frontend and API, and SQLite stores accounts, conversations, attachments, and reply allowances.
+
+`debate-agora.app` redirects to `https://debate-agora.beringtech.com` using a
+Cloudflare Single Redirect (301). Both HTTP and HTTPS requests retain their path
+and query string, including conversation and sharing parameters. Users then use
+the original hostname's login session. The original hostname remains the
+configured public URL for email invitations and the school client's backend;
+neither the school package nor `GIZMOAPP_PUBLIC_URL` changes.
 
 GitHub contains the application source. A push to `main` does not automatically update the live service. Local development and production use separate databases and accounts.
 
@@ -42,6 +50,22 @@ The checked-in [Gunicorn configuration](../deploy/gunicorn.conf.py) defaults to 
 Nginx must disable response buffering for streamed replies and allow enough time for a reply to finish. Keep the default request-body limit at 1 MiB and allow 21 MiB on `/api/debate/attachments` for files and multipart overhead. Overwrite forwarded headers, restrict trusted client-IP headers to the proxy's published address ranges, and reject unknown hostnames.
 
 The live deployment uses Cloudflare Full (strict) for this hostname, a valid origin TLS certificate with automatic renewal, and an HTTP-to-HTTPS redirect. Public web ports are 80 and 443; SSH is restricted to the operator and AWS browser access.
+
+The short domain has a proxied apex A record and retains its own Nginx site at
+`/etc/nginx/sites-available/debate-agora.app`, forwarding to the same loopback
+upstream with the existing proxy snippet and request limits. Cloudflare redirects
+normal traffic before it reaches that site. The rule matches only
+`debate-agora.app`, targets
+`concat("https://debate-agora.beringtech.com", http.request.uri.path)`, and has
+query-string preservation enabled. It excludes `/.well-known/acme-challenge/`
+so origin certificate renewal requests are not redirected to the old domain.
+Its independent
+Let's Encrypt certificate is named `debate-agora.app`; Cloudflare uses Full
+(strict). The Certbot deploy hook
+`/etc/letsencrypt/renewal-hooks/deploy/reload-debate-agora-nginx` validates and
+reloads Nginx after certificate renewal. Keep both hostnames configured in future
+proxy changes. No application restart or database migration was needed for the
+domain configuration or redirect.
 
 ## Updates and backups
 

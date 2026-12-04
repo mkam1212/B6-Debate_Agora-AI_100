@@ -147,3 +147,6 @@ dialog::backdrop, .auth-dialog::backdrop, .benefit-dialog::backdrop {
     backdrop-filter: none;
   }
 }
+
+/* Website-only membership links; the pinned school bundle is unchanged. */
+.usage-membership-link{text-align:center;margin:15px 0 0;font-size:12px}.usage-membership-link a{color:#6886b0;text-decoration:none}.account-popover a.popover-item{text-decoration:none}

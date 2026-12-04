@@ -1,5 +1,5 @@
 import { esc, icon, agentName, avatar, agentAvatarPicker, randomAvatarColor, syncAvatarColorPreview } from "./ui.js?v=characters-104";
-import { createAccount } from "./account.js?v=avatar-101";
+import { createAccount } from "./account.js?v=commerce-105";
 import { collectSources, trustedCitations } from "./sources.js?v=web-75";
 import { createAttachments } from "./attachments.js?v=delivery-80";
 import { isDialogBackdropClick, updateRecentHistory } from "./interaction-utils.js?v=nav-73";

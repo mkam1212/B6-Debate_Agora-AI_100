@@ -157,6 +157,7 @@ export function createAccount({ basePath, open, dialog, notify, changed, beforeS
           <div class="usage-legend"><span class="usage-key usage-key-remaining"><strong>${usage.remaining}</strong> remaining</span><span class="usage-key usage-key-used"><strong>${usage.used}</strong> used</span></div>
         </div>
         <div class="usage-footer"><p>${usage.rewardPerInvite} replies each.</p><button class="usage-invite" type="button" data-account="invite">Invite a friend</button></div>
+        <p class="usage-membership-link"><a href="${esc(basePath)}membership" target="_blank" rel="noopener">Explore memberships ↗</a></p>
         ${usage.remaining <= 0 ? `<div class="usage-request">${usage.creditRequest?.state === 'pending' ? '<p role="status">Extra replies requested. We’ll review your request.</p>' : '<button class="usage-request-link" type="button" data-account="credit-request">Request more replies</button>'}</div>` : ''}
         ${usage.remaining <= 0 ? '<button class="usage-continue" type="button" data-workspace="close">Keep reading the conversation</button>' : ''}
       </div>
@@ -389,7 +390,7 @@ export function createAccount({ basePath, open, dialog, notify, changed, beforeS
     usage: () => usage,
     ensureSignedIn, ensureReplyAvailable, refreshUsage, ready,
     menu: () => user
-      ? `<div class="account-menu-header"><strong>${esc(user.name)}</strong><span>${esc(user.email)}</span></div><button class="popover-item" data-account="settings">${icon("settings")}Account settings</button>${user.isAdmin ? `<button class="popover-item" data-account="credit-requests">${icon("usage")}Reply requests</button>` : ''}<div class="popover-divider"></div><button class="popover-item" data-account="sign-out">${icon("logout")}Sign out</button>`
+      ? `<div class="account-menu-header"><strong>${esc(user.name)}</strong><span>${esc(user.email)}</span></div><button class="popover-item" data-account="settings">${icon("settings")}Account settings</button><a class="popover-item" href="${esc(basePath)}membership" target="_blank" rel="noopener">${icon("compass")}Membership</a><a class="popover-item" href="${esc(basePath)}donate" target="_blank" rel="noopener">${icon("gift")}Support Agora</a><a class="popover-item" href="${esc(basePath)}spin" target="_blank" rel="noopener">${icon("gift")}A little luck</a>${user.isAdmin ? `<button class="popover-item" data-account="credit-requests">${icon("usage")}Reply requests</button>` : ''}<div class="popover-divider"></div><button class="popover-item" data-account="sign-out">${icon("logout")}Sign out</button>`
       : `<button class="popover-item" data-account="sign-in">${icon("user")}Sign in</button><button class="popover-item" data-account="register">${icon("plus")}Create account</button>`,
     handleAction, handleSubmit,
   };

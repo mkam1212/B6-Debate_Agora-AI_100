@@ -1,0 +1,271 @@
+"""Isolated commerce tests: fictional accounts, no real email/payment transports."""
+import hashlib
+import hmac
+import json
+import secrets
+import sqlite3
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, UTC
+from pathlib import Path
+from unittest.mock import patch
+from server.gizmoapp_server import create_app
+from server.gizmoapp_server.account_api import _digest
+from server.gizmoapp_server.account_usage import ensure_wallet, usage_summary
+from server.gizmoapp_server.commerce import add_months, grant_promotion_due, handle_event, queue_mail
+from server.gizmoapp_server.commerce_jobs import run_jobs, email_content
+from server.gizmoapp_server.db import get_db
+from server.gizmoapp_server.giveaway import EVENT_ID
+
+
+class CommerceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'test.sqlite'
+        self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep'},shell_variant='text')
+        for uid,email in [('alice','alice@example.com'),('bob','bob@example.com'),('admin','guolinn@student.ubc.ca')]:
+            with self.app.app_context():
+                db=get_db(); db.execute('INSERT INTO account_users(id,name,email,password_hash,created_at) VALUES (?,?,?,?,?)',(uid,uid,email,'unused',int(time.time())))
+                ensure_wallet(db,uid)
+                if uid=='admin': db.execute('INSERT INTO account_admins VALUES (?)',(uid,))
+                db.commit()
+        self.client=self.login('alice'); self.other=self.login('bob'); self.admin=self.login('admin')
+        # An accidental provider call fails the test; every successful call is explicitly mocked.
+        self.network=patch('server.gizmoapp_server.commerce.urlopen',side_effect=AssertionError('No real Stripe requests in tests'));self.network.start();self.addCleanup(self.network.stop)
+        self.mail=patch('server.gizmoapp_server.commerce_jobs._deliver',side_effect=AssertionError('No real mail in tests'));self.mail.start();self.addCleanup(self.mail.stop)
+
+    def login(self,uid):
+        client=self.app.test_client(); token=secrets.token_hex(24)
+        with self.app.app_context():
+            self.sql('INSERT INTO account_sessions VALUES (?,?,?)',(_digest(token),uid,int(time.time())+3600))
+        with client.session_transaction() as s:s.update(account_token=token,csrf='csrf')
+        return client
+
+    def sql(self,query,args=()):
+        with sqlite3.connect(self.path) as db:return db.execute(query,args).fetchall()
+
+    def post(self,path,data,client=None):
+        return (client or self.client).post('/agora/'+path,json=data,headers={'X-CSRF-Token':'csrf'})
+
+    def open_event(self):
+        self.sql('UPDATE giveaway_events SET starts_at=?,ends_at=?',(int(time.time())-5,int(time.time())+1000))
+
+    def spin(self,client=None):return self.post('api/giveaway/spin',{'revision':1},client)
+    def balance(self,uid='alice'):return self.sql('SELECT balance FROM account_wallets WHERE user_id=?',(uid,))[0][0]
+
+    def subscription(self):
+        return {'id':'sub_mock','customer':'cus_alice','status':'active','cancel_at_period_end':False,'items':{'data':[{'quantity':1,'price':{'id':'price_explore','currency':'cad','unit_amount':600,'recurring':{'interval':'month','interval_count':1}}}]}}
+
+    def invoice(self):
+        return {'id':'in_mock','customer':'cus_alice','subscription':'sub_mock','status':'paid','billing_reason':'subscription_cycle','currency':'cad','amount_paid':600,'lines':{'data':[{'price':{'id':'price_explore'},'period':{'start':10000,'end':20000}}]}}
+
+    def event(self,kind='invoice.paid',eid='evt_mock',oid='in_mock'):
+        return {'id':eid,'type':kind,'livemode':False,'data':{'object':{'id':oid}}}
+
+    def deliver_invoice(self,event=None,invoice=None,sub=None):
+        self.sql('INSERT OR IGNORE INTO billing_customers VALUES (?,?)',('alice','cus_alice'))
+        with self.app.app_context(),patch('server.gizmoapp_server.commerce.stripe_request',side_effect=lambda path: invoice or self.invoice() if path.startswith('invoices/') else sub or self.subscription()):
+            handle_event(event or self.event())
+
+    def test_pages_prefixed_assets_auth_and_school_response_shapes(self):
+        before=self.client.get('/agora/api/account/usage').json
+        for path in ('membership','donate','spin'):
+            res=self.client.get('/agora/'+path);self.assertEqual(res.status_code,200);self.assertIn('<base href="/agora/">',res.text);self.assertIn('no-store',res.headers['Cache-Control'])
+        for path in ('app/base.css','app/text/commerce.js','app/text/assets/debate-agora-wordmark.png'):
+            response=self.client.get('/agora/'+path);self.assertEqual(response.status_code,200,path);response.close()
+        self.deliver_invoice()
+        after=self.client.get('/agora/api/account/usage').json
+        self.assertEqual(set(before),set(after));self.assertEqual(set(before['usage']),set(after['usage']));self.assertEqual(after['usage']['remaining'],before['usage']['remaining']+250)
+        self.assertEqual(self.app.test_client().post('/agora/api/giveaway/spin',json={'revision':1}).status_code,401)
+        self.assertEqual(self.client.post('/agora/api/giveaway/spin',json={'revision':1}).status_code,403)
+
+    def test_checkout_validates_amounts_and_ownership_and_reuses_operation(self):
+        op='a'*32;calls=[]
+        def stripe(path,data=None,**kw):
+            calls.append((path,data,kw))
+            if path=='customers':return {'id':'cus_alice'}
+            return {'id':'cs_mock','url':'https://checkout.stripe.com/c/pay/mock'}
+        with patch('server.gizmoapp_server.commerce.stripe_request',side_effect=stripe):
+            body={'kind':'membership','plan':'explore','amount':1,'operation':op}
+            first=self.post('api/membership/checkout',body);self.assertEqual(first.status_code,200,first.text)
+            self.assertEqual(self.post('api/membership/checkout',body).json,first.json)
+            self.assertEqual(self.post('api/membership/checkout',body,self.other).status_code,409)
+        checkout=[c for c in calls if c[0]=='checkout/sessions'];self.assertEqual(len(checkout),1)
+        self.assertEqual(checkout[0][1]['line_items[0][price]'],'price_explore')
+        self.assertEqual(checkout[0][1]['success_url'],'https://agora.example.com/agora/membership?payment=success')
+        self.assertEqual(self.sql('SELECT amount FROM billing_orders'),[(600,)])
+        for amount in (True,199,100001,3.5,'500'):
+            self.assertEqual(self.post('api/membership/checkout',{'kind':'donation','amount':amount,'operation':'b'*32}).status_code,400)
+        self.assertEqual(self.post('api/membership/checkout',{'kind':'membership','plan':[],'operation':'b'*32}).status_code,400)
+
+    def test_expired_checkout_reconciles_before_switching_plans(self):
+        self.sql('INSERT INTO billing_customers VALUES (?,?)',('alice','cus_alice'))
+        self.sql("INSERT INTO billing_orders(id,user_id,kind,plan,amount,session_id,state,created_at,expires_at) VALUES ('old','alice','membership','spark',300,'cs_old','open',1,2)")
+        def stripe(path,data=None,**kw):
+            if path=='checkout/sessions/cs_old':return {'id':'cs_old','status':'expired'}
+            return {'id':'cs_new','url':'https://checkout.stripe.com/c/pay/new'}
+        with patch('server.gizmoapp_server.commerce.stripe_request',side_effect=stripe):
+            result=self.post('api/membership/checkout',{'kind':'membership','plan':'explore','operation':'c'*32})
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(self.sql("SELECT state FROM billing_orders WHERE id='old'"),[('expired',)])
+
+    def test_unknown_checkout_timeout_is_reconciled_before_new_payment(self):
+        self.sql('INSERT INTO billing_customers VALUES (?,?)',('alice','cus_alice'))
+        self.sql("INSERT INTO billing_orders(id,user_id,kind,plan,amount,created_at,expires_at) VALUES ('old','alice','membership','spark',300,1,2)")
+        with patch('server.gizmoapp_server.commerce.stripe_request',return_value={'data':[{'id':'cs_old','client_reference_id':'old','status':'complete'}],'has_more':False}):
+            result=self.post('api/membership/checkout',{'kind':'membership','plan':'explore','operation':'c'*32})
+        self.assertEqual(result.status_code,409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_orders'),[(1,)])
+
+    def test_unconnected_billing_is_disabled_without_breaking_free_accounts(self):
+        self.app.config['BILLING_ENABLED']=False
+        self.assertFalse(self.client.get('/agora/api/membership').json['enabled'])
+        self.assertEqual(self.post('api/membership/checkout',{}).status_code,503)
+        self.assertEqual(self.client.get('/agora/api/account/usage').status_code,200)
+
+    def test_signed_webhook_rejects_tampering_timestamp_mode_and_bad_shape(self):
+        stamp=int(time.time());body=json.dumps(self.event()).encode()
+        def signature(payload,at=stamp):return f't={at},v1='+hmac.new(b'whsec_mock',str(at).encode()+b'.'+payload,hashlib.sha256).hexdigest()
+        for raw,sig in [(body,'bad'),(body,signature(body,stamp-301)),(body+b' ',signature(body)),(b'[]',signature(b'[]'))]:
+            self.assertEqual(self.client.post('/agora/api/membership/webhook',data=raw,headers={'Stripe-Signature':sig}).status_code,400)
+        live=json.dumps({**self.event(),'livemode':True}).encode()
+        self.assertEqual(self.client.post('/agora/api/membership/webhook',data=live,headers={'Stripe-Signature':signature(live)}).status_code,400)
+        with patch('server.gizmoapp_server.commerce.handle_event') as handler:
+            self.assertEqual(self.client.post('/agora/api/membership/webhook',data=body,headers={'Stripe-Signature':signature(body)}).status_code,200);handler.assert_called_once()
+
+    def test_paid_invoice_once_across_events_and_invoice_aliases(self):
+        self.deliver_invoice();self.deliver_invoice();self.deliver_invoice(self.event(eid='evt_again'))
+        alias={**self.invoice(),'id':'in_alias'};self.deliver_invoice(self.event(eid='evt_alias',oid='in_alias'),alias)
+        self.assertEqual(self.balance(),300);self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_mail'),[(1,)])
+        renewal=self.invoice();renewal['id']='in_renewal';renewal['lines']['data'][0]['period']={'start':20000,'end':30000}
+        self.deliver_invoice(self.event(eid='evt_next',oid='in_renewal'),renewal)
+        self.assertEqual(self.balance(),550)
+
+    def test_failed_invoice_and_out_of_order_subscription_do_not_grant(self):
+        invoice={**self.invoice(),'status':'open','amount_paid':0}
+        self.deliver_invoice(self.event('invoice.payment_failed'),invoice)
+        self.assertEqual(self.balance(),50)
+        sub={**self.subscription(),'status':'canceled','cancel_at_period_end':True}
+        with self.app.app_context(),patch('server.gizmoapp_server.commerce.stripe_request',return_value=sub):
+            handle_event(self.event('customer.subscription.updated','evt_late','sub_mock'))
+        self.assertEqual(self.sql('SELECT status FROM billing_subscriptions'),[('canceled',)])
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_mail'),[(0,)])
+
+    def test_invalid_invoice_rolls_back_whole_grant(self):
+        for change in ({'amount_paid':1},{'currency':'usd'},{'customer':'cus_other'}):
+            with self.assertRaises(Exception):self.deliver_invoice(invoice={**self.invoice(),**change})
+        self.assertEqual(self.balance(),50);self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_events'),[(0,)])
+
+    def test_donation_confirms_once_without_reply_grant(self):
+        self.sql('INSERT INTO billing_customers VALUES (?,?)',('alice','cus_alice'))
+        self.sql('INSERT INTO billing_orders(id,user_id,kind,amount,created_at,expires_at) VALUES (?,?,?,?,?,?)',('op','alice','donation',500,1,100))
+        remote={'id':'cs_donate','client_reference_id':'op','customer':'cus_alice','status':'complete','payment_status':'paid','currency':'cad','amount_total':500,'mode':'payment'}
+        with self.app.app_context(),patch('server.gizmoapp_server.commerce.stripe_request',return_value=remote):
+            handle_event(self.event('checkout.session.completed','evt_donate','cs_donate'));handle_event(self.event('checkout.session.completed','evt_redeliver','cs_donate'))
+        self.assertEqual(self.balance(),50);self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_mail'),[(1,)])
+        self.assertEqual(self.sql('SELECT state FROM billing_orders'),[('paid',)])
+
+    def test_gift_calendar_and_lazy_school_credit_idempotence(self):
+        start=int(datetime(2026,1,31,15,tzinfo=UTC).timestamp())
+        self.assertEqual(datetime.fromtimestamp(add_months(start,1),UTC).day,28)
+        self.assertEqual(datetime.fromtimestamp(add_months(start,2),UTC).day,31)
+        self.sql('INSERT INTO promotional_memberships(id,user_id,plan,starts_at,months) VALUES (?,?,?,?,?)',('gift','alice','explore',start,6))
+        with self.app.app_context():
+            db=get_db();grant_promotion_due(db,'alice',add_months(start,2));grant_promotion_due(db,'alice',add_months(start,2));db.commit()
+        self.assertEqual(self.balance(),800)
+        # Existing account endpoint lazily grants missed monthly credits with the same response shape.
+        self.client.get('/agora/api/account/usage');self.client.get('/agora/api/account/usage')
+        self.assertEqual(self.balance(),1550);self.assertEqual(self.sql('SELECT granted_months FROM promotional_memberships'),[(6,)])
+
+    def test_event_exact_window_capacity_and_revision(self):
+        now=int(time.time());self.sql('UPDATE giveaway_events SET starts_at=?,ends_at=?',(now+2,now+10))
+        self.assertEqual(self.spin().status_code,409)
+        self.sql('UPDATE giveaway_events SET starts_at=?,ends_at=?',(now,now))
+        self.assertEqual(self.spin().status_code,409)
+        self.open_event();self.sql('UPDATE giveaway_events SET revision=2')
+        self.assertEqual(self.spin().status_code,409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM giveaway_entries'),[(0,)])
+        self.sql('UPDATE giveaway_events SET revision=1,max_entries=1')
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',return_value=0):self.assertEqual(self.spin().status_code,200)
+        self.assertEqual(self.spin(self.other).status_code,409)
+
+    def test_repeat_spin_after_closure_returns_saved_result(self):
+        self.open_event()
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',side_effect=[99,899]):first=self.spin()
+        self.assertEqual(first.json['result']['prize'],'thirty');self.assertEqual(self.balance(),80)
+        self.sql('UPDATE giveaway_events SET ends_at=1')
+        self.assertEqual(self.spin().json,first.json);self.assertEqual(self.balance(),80)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM giveaway_entries'),[(1,)])
+
+    def test_concurrent_draws_never_duplicate_entry_or_cash_inventory(self):
+        self.open_event()
+        # Only cash and unlimited reply fallback, always pick the first available prize.
+        self.sql("UPDATE giveaway_prizes SET weight=CASE WHEN id IN ('cash','thirty') THEN 1 ELSE 0 END")
+        self.sql('UPDATE giveaway_events SET thanks_percent=0')
+        def run(client):return self.spin(client).status_code
+        clients=[self.login('alice'),self.login('alice'),self.login('bob')]
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',return_value=0),ThreadPoolExecutor(max_workers=3) as pool:
+            self.assertEqual(list(pool.map(run,clients)),[200,200,200])
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM giveaway_entries'),[(2,)])
+        self.assertEqual(self.sql("SELECT claimed FROM giveaway_prizes WHERE id='cash'"),[(1,)])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM giveaway_entries WHERE prize_id='cash'"),[(1,)])
+
+    def test_cash_contact_private_and_only_winner_can_claim(self):
+        self.open_event()
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',side_effect=[99,0]):self.assertEqual(self.spin().status_code,200)
+        self.assertEqual(self.post('api/giveaway/claim',{'email':'payout@example.com'},self.other).status_code,404)
+        self.assertEqual(self.post('api/giveaway/claim',{'email':'payout@example.com'}).status_code,200)
+        own=self.client.get('/agora/api/giveaway');self.assertTrue(own.json['result']['contactSaved']);self.assertNotIn('payout@example.com',own.text)
+        self.assertIsNone(self.other.get('/agora/api/giveaway').json['result'])
+        self.assertIn('payout@example.com',self.admin.get('/agora/admin/guolinn/commerce').text)
+
+    def test_initial_odds_sold_out_rescaling_and_gift_reward(self):
+        info=self.client.get('/agora/api/giveaway').json
+        self.assertEqual([p['probability'] for p in info['prizes']],[.5,1.5,5,35,15,33]);self.assertEqual(info['thanksPercent'],10)
+        self.sql("UPDATE giveaway_prizes SET claimed=stock WHERE id='cash'")
+        info=self.client.get('/agora/api/giveaway').json
+        self.assertEqual(info['prizes'][0]['probability'],0);self.assertAlmostEqual(sum(p['probability'] for p in info['prizes']),90,places=3)
+        self.open_event()
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',side_effect=[99,0]):res=self.spin()
+        self.assertEqual(res.json['result']['prize'],'six-months');self.assertEqual(self.balance(),300)
+        self.assertEqual(self.sql('SELECT months,granted_months FROM promotional_memberships'),[(6,1)])
+
+    def settings(self):
+        return {'action':'settings','revision':1,'thanksPercent':20,'maxEntries':300,'enabled':True,'reason':'Fictional adjustment','operation':secrets.token_hex(16),'prizes':[{'id':row[0],'weight':row[1],'stock':row[2]} for row in self.sql('SELECT id,weight,stock FROM giveaway_prizes')]}
+
+    def test_admin_permissions_stock_rules_and_audit(self):
+        for path in ('/agora/admin','/agora/admin/commerce','/agora/admin/guolinn/commerce'):
+            self.assertEqual(self.client.get(path).status_code,404)
+        self.assertEqual(self.admin.get('/agora/admin/guolinn/commerce').status_code,200)
+        body=self.settings();body['prizes'][0]['stock']=2
+        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,400)
+        body=self.settings();body['prizes'][0]['id']=[]
+        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,400)
+        body=self.settings();self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,200)
+        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,409)
+        info=self.client.get('/agora/api/giveaway').json
+        self.assertEqual(info['thanksPercent'],20);self.assertAlmostEqual(sum(p['probability'] for p in info['prizes']),80,places=3)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM admin_audit WHERE action='commerce_settings'"),[(1,)])
+
+    def test_manual_fulfillment_requires_email_and_is_not_a_payment(self):
+        self.open_event()
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',side_effect=[99,0]):entry=self.spin().json['result']['id']
+        data={'action':'fulfill','entry':entry,'reason':'Manually paid in fictional test','operation':secrets.token_hex(16)}
+        self.assertEqual(self.post('admin/guolinn/commerce',data,self.admin).status_code,400)
+        self.post('api/giveaway/claim',{'email':'payout@example.com'})
+        self.assertEqual(self.post('admin/guolinn/commerce',data,self.admin).status_code,200)
+        self.assertEqual(self.post('api/giveaway/claim',{'email':'other@example.com'}).status_code,409)
+
+    def test_mail_outbox_retries_same_content_once_and_branded_templates(self):
+        with self.app.app_context():
+            db=get_db();queue_mail(db,'donation:test','alice','donation',{'amount':500});db.commit()
+            with patch('server.gizmoapp_server.commerce_jobs._deliver',return_value=False) as delivery:
+                self.assertEqual(run_jobs(),0);original=delivery.call_args.args[0]
+            self.sql('UPDATE billing_mail SET next_attempt=0');self.sql("UPDATE account_users SET email='changed@example.com' WHERE id='alice'")
+            with patch('server.gizmoapp_server.commerce_jobs._deliver',return_value=True) as delivery:
+                self.assertEqual(run_jobs(),1);self.assertEqual(delivery.call_args.args[0],original);self.assertEqual(run_jobs(),0)
+            rendered=email_content('membership',{'plan':'explore','replies':250,'amount':600,'periodEnd':2000000000})
+            self.assertIn('250 AI replies added',rendered['html']);self.assertEqual(len(rendered['attachments']),2)
+        self.assertEqual(self.sql('SELECT state,attempts FROM billing_mail'),[('sent',2)])

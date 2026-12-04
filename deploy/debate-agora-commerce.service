@@ -1,0 +1,19 @@
+[Unit]
+Description=Debate Agora monthly gifts and confirmation email delivery
+After=network-online.target debate-agora.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=debate-agora
+Group=debate-agora
+WorkingDirectory=/opt/debate-agora
+EnvironmentFile=/etc/debate-agora.env
+ExecStart=/opt/debate-agora/.venv/bin/python -m server.gizmoapp_server.commerce_jobs
+TimeoutStartSec=300
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/debate-agora
+UMask=0077

@@ -48,6 +48,8 @@ def usage_summary(user_id):
     with WRITE_LOCK:
         connection.execute("BEGIN IMMEDIATE")
         ensure_wallet(connection, user_id)
+        from .commerce import grant_promotion_due
+        grant_promotion_due(connection, user_id)
         # Recover unused holds after an interrupted worker; active requests finish well before this.
         expired = connection.execute("SELECT id FROM account_reply_reservations WHERE user_id=? AND state='pending' AND created_at<?", (user_id, int(time.time()) - 900)).fetchall()
         for row in expired:
@@ -155,6 +157,8 @@ def reserve_reply(user_id, session_id=None, *, expected_revision=None):
                 raise AccountError('New messages arrived. Continue from the latest conversation.', 409)
             payer_id = saved['owner_id']
         ensure_wallet(connection, payer_id)
+        from .commerce import grant_promotion_due
+        grant_promotion_due(connection, payer_id)
         if session_id:
             for expired in connection.execute("SELECT id FROM account_reply_reservations WHERE session_id=? AND state='pending' AND created_at<?", (session_id, int(time.time()) - 900)).fetchall():
                 finish_reply(expired['id'], False, commit=False)

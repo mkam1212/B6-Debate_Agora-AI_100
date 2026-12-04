@@ -1,0 +1,11 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p style="margin:0 0 16px;color:#7c8ba5;font-size:11px;letter-spacing:1.8px;text-transform:uppercase;">A note from Debate Agora</p>
+<h1 class="email-heading" style="margin:0 0 16px;font-size:30px;line-height:37px;font-weight:600;letter-spacing:-.8px;color:#292d3a;">{{ title }}</h1>
+<p style="margin:0 0 26px;color:#767e91;font-size:15px;line-height:24px;">{{ intro }}</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding:25px 20px;border:1px solid #e0e8f7;border-radius:12px;background:#f0f5ff;text-align:center;">
+<strong style="font-size:22px;line-height:30px;color:#246cf6;font-weight:600;">{{ highlight }}</strong>{% if claim_code %}<p style="margin:10px 0 0;font-size:15px;letter-spacing:2px;color:#526b98;">{{ claim_code }}</p>{% endif %}</td></tr></table>
+<p style="margin:24px 0;color:#767e91;font-size:14px;line-height:23px;">{{ detail }}</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:0 0 12px;"><a href="{{ url }}" style="display:inline-block;padding:14px 26px;border-radius:999px;background:#246cf6;color:white;font-size:14px;line-height:20px;text-decoration:none;">{{ action }}</a></td></tr></table>
+<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid #e8eaf2;color:#959caf;font-size:12px;line-height:20px;">Good ideas have company. Thanks for being part of ours.</p>
+{% endblock %}

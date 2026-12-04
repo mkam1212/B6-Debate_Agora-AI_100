@@ -7,6 +7,9 @@
 - `invitation_limits.py`: five lifetime referral recipients across email and links.
 - `admin_console.py`, `templates/admin_console.html`, `static/app/admin/`:
   audited administration. `model_usage.py` records provider token counts.
+- `commerce.py`, `giveaway.py`, `commerce_jobs.py`: website membership, support,
+  scheduled free giveaway and durable confirmation email jobs. Additive schema
+  lives in `commerce_schema.py`; rollout and Stripe activation: `docs/commerce.md`.
 - `debate_api.py`, `debate_chat.py`, `debate_rounds.py`: streamed replies,
   continuous discussion, summaries and attribution.
 - `debate_replies.py`: atomically save completed replies and usage; preserve
