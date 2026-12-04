@@ -24,7 +24,7 @@ class CommerceTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)/'test.sqlite'
-        self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep'},shell_variant='text')
+        self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep','STRIPE_PORTAL_CONFIGURATION':'bpc_test'},shell_variant='text')
         for uid,email in [('alice','alice@example.com'),('bob','bob@example.com'),('admin','guolinn@student.ubc.ca')]:
             with self.app.app_context():
                 db=get_db(); db.execute('INSERT INTO account_users(id,name,email,password_hash,created_at) VALUES (?,?,?,?,?)',(uid,uid,email,'unused',int(time.time())))
@@ -94,6 +94,8 @@ class CommerceTests(unittest.TestCase):
             self.assertEqual(self.post('api/membership/checkout',body,self.other).status_code,409)
         checkout=[c for c in calls if c[0]=='checkout/sessions'];self.assertEqual(len(checkout),1)
         self.assertEqual(checkout[0][1]['line_items[0][price]'],'price_explore')
+        self.assertEqual(checkout[0][1]['allowed_payment_method_types[0]'],'card')
+        self.assertNotIn('payment_method_types[0]',checkout[0][1])
         self.assertEqual(checkout[0][1]['success_url'],'https://agora.example.com/agora/membership?payment=success')
         self.assertEqual(self.sql('SELECT amount FROM billing_orders'),[(600,)])
         for amount in (True,199,100001,3.5,'500'):
@@ -135,6 +137,44 @@ class CommerceTests(unittest.TestCase):
         with patch('server.gizmoapp_server.commerce.handle_event') as handler:
             self.assertEqual(self.client.post('/agora/api/membership/webhook',data=body,headers={'Stripe-Signature':signature(body)}).status_code,200);handler.assert_called_once()
 
+    def test_restricted_keys_and_signature_mode_are_checked(self):
+        stamp=int(time.time()); event=self.event();event['livemode']=True
+        body=json.dumps(event).encode()
+        signature=f't={stamp},v1='+hmac.new(b'whsec_mock',str(stamp).encode()+b'.'+body,hashlib.sha256).hexdigest()
+        self.app.config['STRIPE_SECRET_KEY']='rk_live_fixture'
+        with patch('server.gizmoapp_server.commerce.handle_event') as handler:
+            self.assertEqual(self.client.post('/agora/api/membership/webhook',data=body,headers={'Stripe-Signature':signature}).status_code,200)
+            handler.assert_called_once()
+        self.app.config['STRIPE_SECRET_KEY']='rk_test_fixture'
+        self.assertEqual(self.client.post('/agora/api/membership/webhook',data=body,headers={'Stripe-Signature':signature}).status_code,400)
+        self.assertEqual(self.client.post('/agora/api/membership/webhook',data=body,headers={'Stripe-Signature':f't={stamp},v1=invalid'}).status_code,400)
+
+    def test_portal_uses_pinned_cancellation_configuration_and_customer(self):
+        self.sql('INSERT INTO billing_customers VALUES (?,?)',('alice','cus_alice'))
+        with patch('server.gizmoapp_server.commerce.stripe_request',return_value={'url':'https://billing.stripe.com/p/session/fixture'}) as stripe:
+            self.assertEqual(self.post('api/membership/portal',{}).status_code,200)
+            self.assertEqual(stripe.call_args.args[1]['configuration'],'bpc_test')
+            self.assertEqual(stripe.call_args.args[1]['customer'],'cus_alice')
+            self.assertEqual(self.post('api/membership/portal',{},self.other).status_code,404)
+        self.app.config['STRIPE_PORTAL_CONFIGURATION']=''
+        self.assertFalse(self.client.get('/agora/api/membership').json['enabled'])
+        self.assertEqual(self.post('api/membership/portal',{}).status_code,503)
+
+    def test_non_subscription_invoice_with_null_parent_is_ignored(self):
+        with self.app.app_context(),patch('server.gizmoapp_server.commerce.stripe_request',return_value={'id':'in_mock','subscription':None,'parent':None}):
+            handle_event(self.event())
+        self.assertEqual(self.balance(),50)
+
+    def test_paused_sales_keep_cancellation_and_renewal_grants_available(self):
+        self.app.config['BILLING_ENABLED']=False
+        self.deliver_invoice()
+        self.assertEqual(self.balance(),300)
+        info=self.client.get('/agora/api/membership').json
+        self.assertFalse(info['enabled']);self.assertTrue(info['portalAvailable'])
+        with patch('server.gizmoapp_server.commerce.stripe_request',return_value={'url':'https://billing.stripe.com/p/session/fixture'}):
+            self.assertEqual(self.post('api/membership/portal',{}).status_code,200)
+        self.assertEqual(self.post('api/membership/checkout',{'kind':'membership','plan':'spark','operation':'c'*32}).status_code,503)
+
     def test_paid_invoice_once_across_events_and_invoice_aliases(self):
         self.deliver_invoice();self.deliver_invoice();self.deliver_invoice(self.event(eid='evt_again'))
         alias={**self.invoice(),'id':'in_alias'};self.deliver_invoice(self.event(eid='evt_alias',oid='in_alias'),alias)
@@ -152,6 +192,16 @@ class CommerceTests(unittest.TestCase):
             handle_event(self.event('customer.subscription.updated','evt_late','sub_mock'))
         self.assertEqual(self.sql('SELECT status FROM billing_subscriptions'),[('canceled',)])
         self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_mail'),[(0,)])
+
+    def test_stripe_portal_cancellation_date_is_shown_and_can_be_removed(self):
+        self.deliver_invoice()
+        for cancel_at,expected in [(20000,True),(None,False)]:
+            sub={**self.subscription(),'cancel_at_period_end':False,'cancel_at':cancel_at}
+            with self.app.app_context(),patch('server.gizmoapp_server.commerce.stripe_request',return_value=sub):
+                handle_event(self.event('customer.subscription.updated','evt_cancel_'+str(expected),'sub_mock'))
+            state=self.client.get('/agora/api/membership').json['membership']['subscription']
+            self.assertEqual(state['cancelAtEnd'],expected)
+            self.assertEqual(self.balance(),300)
 
     def test_invalid_invoice_rolls_back_whole_grant(self):
         for change in ({'amount_paid':1},{'currency':'usd'},{'customer':'cus_other'}):

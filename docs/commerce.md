@@ -36,8 +36,9 @@ Cash payout and candy delivery are manual; marking delivered never moves money.
 This release defaults `GIZMO_BILLING_ENABLED=0`. Public pages and the free event
 work independently of Stripe. Until connection, checkout is disabled.
 Complete Stripe onboarding, then configure the protected server environment:
-`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and the three `STRIPE_PRICE_*`
-values in `.env.example`. Never put credentials in the frontend or repository.
+`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIGURATION`, and
+the three `STRIPE_PRICE_*` values in `.env.example`. Never put credentials in
+the frontend or repository.
 Prices must be CAD monthly, quantity one, matching the exact amounts above.
 The adapter pins Stripe API version `2026-11-18.endive`.
 
@@ -45,8 +46,9 @@ Webhook: `/api/membership/webhook`. Subscribe to `checkout.session.completed`,
 `checkout.session.expired`, `checkout.session.async_payment_succeeded`,
 `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created`,
 `customer.subscription.updated`, `customer.subscription.deleted`. Configure
-Billing Portal for payment methods and cancellation only; subscription
-price changes, coupons, trials, taxes and quantity changes are not supported
+a dedicated Billing Portal configuration for payment methods, invoice history
+and end-of-period cancellation without proration; subscription price changes,
+coupons, trials, taxes and quantity changes are not supported
 by this exact-price release. Do not enable those options without implementing
 and testing their invoice adjustments. Refunds/disputes require manual review
 and account adjustment in the existing administrator console; no automatic
@@ -64,10 +66,47 @@ renewal, declined payment, expired checkout, duplicate webhook, cancellation,
 portal ownership and donation email. Local mocked tests do not replace this.
 Then set `GIZMO_BILLING_ENABLED=1` and restart the application. Existing
 subscriptions must continue receiving signed renewal events even if checkout
-is temporarily disabled.
+is temporarily disabled. Customers can still open the configured billing portal
+while new sales are disabled.
+
+Run `scripts/check_stripe_ready.py --mode test --account <expected_account_id>`
+using the protected environment, then repeat with `--mode live` before activation.
+This read-only check verifies account ownership, charge/payout readiness in live
+mode, exact monthly prices, cancellation settings and the webhook destination,
+version and events. It never charges, changes settings or prints credentials.
+It does not prove webhook secret delivery or replace end-to-end payment tests.
 
 Reference: https://docs.stripe.com/billing/subscriptions/webhooks and
 https://docs.stripe.com/events/manage-webhook-endpoints .
+
+### Real Stripe sandbox verification (December 4, 2026)
+
+An isolated local database and reserved `example.com` customer addresses were
+used with Stripe's real sandbox API and signed CLI webhook forwarding. No live
+payment, real account allowance, or outgoing email was used.
+
+- Spark CAD $3 completed through hosted Checkout and added exactly 100 replies.
+  Explore and Deep Dive initial invoices added 250 and 500, retaining the free 50.
+- A custom CAD $7.25 donation was declined with Stripe's decline test card, then
+  completed using its successful test card. Decline generated no paid order or
+  confirmation email; success generated one confirmation and no reply credits.
+- Test Clock renewals added each paid monthly allowance once. Portal cancellation
+  kept the paid period available, then stopped renewal without removing credits.
+- A declined renewal changed the subscription to past due without adding replies;
+  successful recovery added exactly the missing 250 replies.
+- Duplicate clicks reused one Checkout Session. Stripe session expiration synced
+  without payment or allowance. Nine actual event payloads were replayed twice
+  with test signatures, without duplicate credits, invoices or confirmation mail.
+- Eight confirmation emails were captured locally, with the actual test amounts
+  and billing periods. The rendered membership and donation templates were viewed
+  in a browser. A repeated job run generated no additional emails.
+
+The test harness used loopback return URLs and explicitly disabled Managed
+Payments only on its sandbox Checkout requests. The account default was not
+changed. Live activation still requires a confirmed standard/Managed Payments
+choice and matching production configuration; the two flows are not interchangeable.
+Real integration exposed and fixed Endive's `allowed_payment_method_types`
+parameter and Billing Portal's `cancel_at` cancellation-date representation.
 
 ## Maintenance and deployment
 

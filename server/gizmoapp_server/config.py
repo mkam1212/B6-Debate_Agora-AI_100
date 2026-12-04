@@ -236,6 +236,7 @@ def load_settings(shell_variant: str | None = None, repo_root: Path | None = Non
         "STRIPE_PRICE_SPARK": environ.get("STRIPE_PRICE_SPARK", ""),
         "STRIPE_PRICE_EXPLORE": environ.get("STRIPE_PRICE_EXPLORE", ""),
         "STRIPE_PRICE_DEEP_DIVE": environ.get("STRIPE_PRICE_DEEP_DIVE", ""),
+        "STRIPE_PORTAL_CONFIGURATION": environ.get("STRIPE_PORTAL_CONFIGURATION", ""),
         "PUBLIC_APP_URL": environ.get("GIZMOAPP_PUBLIC_URL", ""),
         "ACCOUNT_STARTER_REPLIES": _parse_int(environ.get("GIZMO_ACCOUNT_STARTER_REPLIES"), name="GIZMO_ACCOUNT_STARTER_REPLIES", default=50, minimum=0, maximum=1_000_000),
         "ACCOUNT_INVITE_REWARD": _parse_int(environ.get("GIZMO_ACCOUNT_INVITE_REWARD"), name="GIZMO_ACCOUNT_INVITE_REWARD", default=100, minimum=1, maximum=1_000_000),

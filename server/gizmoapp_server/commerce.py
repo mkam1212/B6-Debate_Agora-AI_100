@@ -43,8 +43,13 @@ def public_origin():
     return value + scoped_path(current_app.config['URL_PREFIX'])
 
 
+def portal_enabled():
+    # Stopping new sales must not stop existing customers cancelling renewal.
+    return bool(current_app.config.get('STRIPE_SECRET_KEY') and current_app.config.get('STRIPE_PORTAL_CONFIGURATION'))
+
+
 def enabled():
-    return bool(current_app.config.get('BILLING_ENABLED') and current_app.config.get('STRIPE_SECRET_KEY') and current_app.config.get('STRIPE_WEBHOOK_SECRET') and all(current_app.config.get('STRIPE_PRICE_'+p.upper().replace('-', '_')) for p in PLANS))
+    return bool(current_app.config.get('BILLING_ENABLED') and portal_enabled() and current_app.config.get('STRIPE_WEBHOOK_SECRET') and all(current_app.config.get('STRIPE_PRICE_'+p.upper().replace('-', '_')) for p in PLANS))
 
 
 def stripe_request(path, data=None, *, key=None):
@@ -207,7 +212,7 @@ def create_checkout(user, data):
         'success_url':origin+('membership' if kind=='membership' else 'donate')+'?payment=success',
         'cancel_url':origin+('membership' if kind=='membership' else 'donate')+'?payment=cancelled',
         'expires_at':row['expires_at'], 'line_items[0][quantity]':1,
-        'payment_method_types[0]':'card', 'allow_promotion_codes':'false'}
+        'allowed_payment_method_types[0]':'card', 'allow_promotion_codes':'false'}
     if kind=='membership':
         values.update({'line_items[0][price]':current_app.config['STRIPE_PRICE_'+plan.upper().replace('-','_')],
                        'subscription_data[metadata][agora_user_id]':user['id']})
@@ -236,14 +241,15 @@ def verify_event(raw, signature):
     if abs(time.time()-stamp)>300:
         raise AccountError('Invalid signature.',400)
     digest=hmac.new(key.encode(),str(stamp).encode()+b'.'+raw,hashlib.sha256).hexdigest()
-    if not any(k=='v1' and hmac.compare_digest(digest,v) for k,v in parts):
+    if not any(k=='v1' and re.fullmatch(r'[a-f0-9]{64}',v) and hmac.compare_digest(digest,v) for k,v in parts):
         raise AccountError('Invalid signature.',400)
     try:
         event=json.loads(raw)
         object_id(event['id']); object_id(event['data']['object']['id'])
         if not isinstance(event.get('type'), str):
             raise ValueError()
-        if type(event.get('livemode')) is not bool or event['livemode'] != current_app.config.get('STRIPE_SECRET_KEY','').startswith('sk_live_'):
+        mode=re.match(r'^(?:sk|rk)_(test|live)_',current_app.config.get('STRIPE_SECRET_KEY',''))
+        if not mode or type(event.get('livemode')) is not bool or event['livemode'] != (mode[1]=='live'):
             raise ValueError()
         return event
     except (ValueError,TypeError,KeyError,AttributeError):
@@ -276,7 +282,7 @@ def handle_event(event):
         remote=stripe_request('checkout/sessions/'+oid)
     elif kind in ('invoice.paid','invoice.payment_failed'):
         invoice=stripe_request('invoices/'+oid)
-        subid=invoice.get('subscription') or invoice.get('parent',{}).get('subscription_details',{}).get('subscription')
+        subid=invoice.get('subscription') or ((invoice.get('parent') or {}).get('subscription_details') or {}).get('subscription')
         if subid:
             sub=stripe_request('subscriptions/'+object_id(subid)); member=_subscription(sub)
     elif kind in ('customer.subscription.updated','customer.subscription.deleted','customer.subscription.created'):
@@ -303,7 +309,7 @@ def handle_event(event):
             if sub and member:
                 uid,plan=member
                 db.execute('INSERT INTO billing_subscriptions(id,user_id,plan,status,cancel_at_end,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET plan=excluded.plan,status=excluded.status,cancel_at_end=excluded.cancel_at_end,updated_at=excluded.updated_at',
-                    (object_id(sub),uid,plan,sub['status'],int(bool(sub.get('cancel_at_period_end'))),now))
+                    (object_id(sub),uid,plan,sub['status'],int(bool(sub.get('cancel_at_period_end') or sub.get('cancel_at'))),now))
                 if invoice and invoice.get('status')=='paid' and invoice.get('billing_reason') in ('subscription_create','subscription_cycle'):
                     lines=invoice.get('lines',{}).get('data',[])
                     if len(lines)!=1 or object_id(invoice.get('customer'))!=object_id(sub['customer']) or invoice.get('currency')!='cad' or invoice.get('amount_paid')!=PLANS[plan]['amount']:
@@ -344,7 +350,7 @@ def register_commerce_routes(app):
     @app.get(scoped_path(prefix,'api/membership'))
     def membership_info():
         user=current_user()
-        return jsonify(enabled=enabled(), plans=[{'id':key,**value} for key,value in PLANS.items()], membership=membership_state(user['id']) if user else None)
+        return jsonify(enabled=enabled(), portalAvailable=portal_enabled(), plans=[{'id':key,**value} for key,value in PLANS.items()], membership=membership_state(user['id']) if user else None)
 
     @app.post(scoped_path(prefix,'api/membership/checkout'))
     def checkout():
@@ -353,13 +359,13 @@ def register_commerce_routes(app):
     @app.post(scoped_path(prefix,'api/membership/portal'))
     def portal():
         user=_require_user(); payload()
-        if not enabled():
+        if not portal_enabled():
             raise AccountError('Payments are not available yet.',503)
         _rate_limit('portal:'+user['id'],20,3600)
         row=get_db().execute('SELECT customer_id FROM billing_customers WHERE user_id=?',(user['id'],)).fetchone()
         if not row:
             raise AccountError('There is no billing account yet.',404)
-        result=stripe_request('billing_portal/sessions',{'customer':row[0],'return_url':public_origin()+'membership'})
+        result=stripe_request('billing_portal/sessions',{'customer':row[0],'return_url':public_origin()+'membership','configuration':current_app.config['STRIPE_PORTAL_CONFIGURATION']})
         url=result.get('url','')
         if urlsplit(url).scheme!='https' or urlsplit(url).hostname!='billing.stripe.com':
             raise AccountError('Billing settings are temporarily unavailable.',502)
