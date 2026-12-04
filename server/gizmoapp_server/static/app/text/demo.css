@@ -43,6 +43,7 @@
 .debate-body[data-demo="true"] .room-card { min-height: 0; }
 [data-demo-message] { scroll-margin-top: 16px; }
 @media(max-width:719px) {
+  .polished-dialog.demo-agent-dialog .agent-voice-field textarea { min-height: 112px; }
   .demo-intro { padding-bottom: 16px; }
   .demo-caption { font-size: 11px; }
   .demo-outcome { padding: 16px; margin-left: 0; }
