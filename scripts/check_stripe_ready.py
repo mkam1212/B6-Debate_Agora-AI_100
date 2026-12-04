@@ -65,6 +65,7 @@ def check(config, mode, account, get):
             'Invalid application URL prefix.')
     base = origin + ('/' + prefix if prefix else '')
     live = mode == 'live'
+    managed = str(config.get('STRIPE_MANAGED_PAYMENTS', '')).lower() in ('1', 'true', 'yes', 'on')
     remote = get('account')
     require(remote.get('id') == account, 'The key belongs to a different Stripe account.')
     if live:
@@ -87,6 +88,11 @@ def check(config, mode, account, get):
         product = get('products/' + identifier(price.get('product'), 'prod'))
         require(product.get('active') is True and product.get('livemode') is live,
                 plan + ' product is inactive or belongs to the wrong mode.')
+        if managed:
+            require(product.get('tax_code') in ('txcd_10105001', 'txcd_10105002'),
+                    plan + ' needs the confirmed eligible cloud AI product category.')
+            require(price.get('tax_behavior') in ('exclusive', 'inclusive'),
+                    plan + ' needs an explicit, reviewed tax-inclusive or tax-exclusive price.')
 
     portal_id = identifier(config.get('STRIPE_PORTAL_CONFIGURATION'), 'bpc')
     portal = get('billing_portal/configurations/' + portal_id)
@@ -123,6 +129,7 @@ def check(config, mode, account, get):
     subscribed = set(webhook.get('enabled_events') or [])
     require('*' in subscribed or EVENTS <= subscribed, 'Webhook is missing required payment or subscription events.')
     return {'mode': mode, 'account': account, 'configuration': 'passed',
+            'membership_checkout': 'managed' if managed else 'standard',
             'payment_delivery': 'requires separate end-to-end verification'}
 
 

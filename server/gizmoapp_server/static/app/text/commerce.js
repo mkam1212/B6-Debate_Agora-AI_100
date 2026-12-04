@@ -40,6 +40,7 @@ async function api(path, data) {
   finally{clearTimeout(timer);}
 }
 function planCards() {
+  document.querySelector('#membership-tax-note').hidden = !billing.managedPayments;
   document.querySelector('#plan-grid').innerHTML=billing.plans.map(plan=>`<article class="plan-card${plan.id==='explore'?' featured':''}"><div class="plan-top"><h2>${esc(plan.name)}</h2>${plan.id==='explore'?'<span class="plan-badge">A little more room</span>':''}</div><p class="plan-description">${esc(plan.description)}</p><div class="plan-price"><strong>$${plan.amount/100}</strong><span>CAD / month</span></div><p class="plan-replies"><strong>${plan.replies}</strong> AI replies each month</p><button type="button" class="commerce-primary" data-plan="${esc(plan.id)}" ${billing.enabled?'':'disabled'}>${billing.enabled?'Choose '+esc(plan.name):'Opening soon'}</button></article>`).join('');
   const current=document.querySelector('#membership-current');const membership=billing.membership;
   const items=[];
@@ -60,7 +61,7 @@ document.querySelector('#plan-grid')?.addEventListener('click',event=>{const but
 if(page==='donate') {
   document.querySelector('#support-icon').innerHTML=icon('gift');
   const amount=document.querySelector('#donation-amount');const submit=document.querySelector('#donation-submit');
-  const sync=()=>{const cents=donationCents(amount.value);submit.textContent=cents?`Donate $${(cents/100).toLocaleString('en-CA',{maximumFractionDigits:2})} CAD`:'Donate';submit.disabled=!billing?.enabled||cents===null;document.querySelectorAll('[data-donation]').forEach(b=>b.setAttribute('aria-pressed',String(cents===Number(b.dataset.donation)*100)));};
+  const sync=()=>{const cents=donationCents(amount.value);submit.textContent=!billing?.donationsEnabled?'Support opens soon':cents?`Tip $${(cents/100).toLocaleString('en-CA',{maximumFractionDigits:2})} CAD`:'Leave a tip';submit.disabled=!billing?.donationsEnabled||cents===null;document.querySelectorAll('[data-donation]').forEach(b=>b.setAttribute('aria-pressed',String(cents===Number(b.dataset.donation)*100)));};
   amount.addEventListener('input',sync);
   document.querySelectorAll('[data-donation]').forEach(button=>button.addEventListener('click',()=>{amount.value=Number(button.dataset.donation).toFixed(2);sync();}));
   document.querySelector('#donation-form').addEventListener('submit',event=>{event.preventDefault();const cents=donationCents(amount.value);if(cents===null){document.querySelector('#donation-error').textContent='Enter CAD $2–$1,000, with up to two decimal places.';return;}document.querySelector('#donation-error').textContent='';void checkout('donation',null,cents,submit);});
@@ -104,11 +105,11 @@ if(page==='spin') {
 async function refresh(){
   try {
     if(page==='spin'){giveaway=await api('giveaway');renderGiveaway();}
-    else {billing=await api('membership');if(page==='membership')planCards();else{document.querySelector('#donation-submit').disabled=!billing.enabled||donationCents(document.querySelector('#donation-amount').value)===null; if(!billing.enabled){document.querySelector('#donation-submit').textContent='Donations open soon';}}}
+    else {billing=await api('membership');if(page==='membership')planCards();else{document.querySelector('#donation-submit').disabled=!billing.donationsEnabled||donationCents(document.querySelector('#donation-amount').value)===null; if(!billing.donationsEnabled){document.querySelector('#donation-submit').textContent='Support opens soon';}}}
     globalError.textContent='';
   }catch(error){globalError.textContent=error.message;}
 }
 await account.ready;await refresh();
 const payment=new URL(location.href).searchParams.get('payment');
-if(payment&&page!=='spin'){const note=document.querySelector('#payment-note');note.hidden=false;note.textContent=payment==='cancelled'?'Checkout closed. You can come back whenever you like.':page==='donate'?'Back from checkout. We’ll email you once Stripe confirms your donation. This may take a moment.':'Back from checkout. We’ll add replies and email you once Stripe confirms your payment. This may take a moment.';}
+if(payment&&page!=='spin'){const note=document.querySelector('#payment-note');note.hidden=false;note.textContent=payment==='cancelled'?'Checkout closed. You can come back whenever you like.':page==='donate'?'Back from checkout. We’ll email you once Stripe confirms your support payment. This may take a moment.':'Back from checkout. We’ll add replies and email you once Stripe confirms your payment. This may take a moment.';}
 if(page==='spin')setInterval(()=>{if(!document.hidden&&!rotating)void refresh();},30000);

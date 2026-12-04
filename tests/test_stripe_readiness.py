@@ -84,6 +84,16 @@ class StripeReadinessTests(unittest.TestCase):
         with self.assertRaises(ReadinessError):
             self.run_check()
 
+    def test_managed_activation_requires_explicit_tax_behavior_and_ai_category(self):
+        self.config['STRIPE_MANAGED_PAYMENTS']='1'
+        with self.assertRaises(ReadinessError):self.run_check()
+        for name in ('spark','explore','deep'):
+            self.objects['products/prod_'+name]['tax_code']='txcd_10105001'
+            self.objects['prices/price_'+name]['tax_behavior']='exclusive'
+        self.assertEqual(self.run_check()['membership_checkout'],'managed')
+        self.objects['prices/price_spark']['tax_behavior']='unspecified'
+        with self.assertRaises(ReadinessError):self.run_check()
+
     def test_webhook_url_events_and_version_must_match(self):
         original = copy.deepcopy(self.webhook)
         for change in ({'url': 'https://other.example.com/api/membership/webhook'},

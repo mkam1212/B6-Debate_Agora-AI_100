@@ -19,12 +19,14 @@ def email_content(kind, context):
         amount=f"CAD ${context['amount']/100:.2f}"
         renewal=datetime.fromtimestamp(context['periodEnd'],ZoneInfo('America/Vancouver')).strftime('%B %d, %Y')
         detail=f'{amount} per month. This paid period ends {renewal}. Manage or cancel renewal in your billing settings.'
+        if context.get('managed'):
+            detail=f'This paid period ends {renewal}. Your payment receipt, taxes and renewal details are available in your billing settings. You can cancel renewal there at any time.'
         action='Manage membership'; path='membership'
     elif kind=='donation':
         title='A little support. A big thank-you.'
         intro='Thanks for helping good conversations happen.'
         highlight=f"CAD ${context['amount']/100:.2f} received"
-        detail='Your one-time support helps keep Debate Agora running. It does not start a subscription. This is a payment confirmation, not a charitable tax receipt.'
+        detail='Thank you for your one-time tip for using Debate Agora. It does not add replies or start a subscription. This is a payment confirmation, not a charitable tax receipt.'
         action='Back to the conversation'; path='app'
     else:
         title='A little luck came your way.'

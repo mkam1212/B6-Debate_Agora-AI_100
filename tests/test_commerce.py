@@ -25,6 +25,7 @@ class CommerceTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)/'test.sqlite'
         self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep','STRIPE_PORTAL_CONFIGURATION':'bpc_test'},shell_variant='text')
+        self.app.config['DONATIONS_ENABLED'] = True
         for uid,email in [('alice','alice@example.com'),('bob','bob@example.com'),('admin','guolinn@student.ubc.ca')]:
             with self.app.app_context():
                 db=get_db(); db.execute('INSERT INTO account_users(id,name,email,password_hash,created_at) VALUES (?,?,?,?,?)',(uid,uid,email,'unused',int(time.time())))
@@ -59,7 +60,20 @@ class CommerceTests(unittest.TestCase):
         return {'id':'sub_mock','customer':'cus_alice','status':'active','cancel_at_period_end':False,'items':{'data':[{'quantity':1,'price':{'id':'price_explore','currency':'cad','unit_amount':600,'recurring':{'interval':'month','interval_count':1}}}]}}
 
     def invoice(self):
-        return {'id':'in_mock','customer':'cus_alice','subscription':'sub_mock','status':'paid','billing_reason':'subscription_cycle','currency':'cad','amount_paid':600,'lines':{'data':[{'price':{'id':'price_explore'},'period':{'start':10000,'end':20000}}]}}
+        return {'id':'in_mock','customer':'cus_alice','subscription':'sub_mock','status':'paid','billing_reason':'subscription_cycle','currency':'cad','amount_paid':600,
+                'subtotal':600,'total':600,'amount_due':600,'amount_remaining':0,'starting_balance':0,'ending_balance':0,'collection_method':'charge_automatically','total_taxes':[],
+                'lines':{'data':[{'price':{'id':'price_explore'},'currency':'cad','amount':600,'quantity':1,'period':{'start':10000,'end':20000}}]}}
+
+    def managed_invoice(self, behavior='exclusive'):
+        sub=self.subscription();sub['managed_payments']={'enabled':True}
+        sub['items']['data'][0]['price']['tax_behavior']=behavior
+        invoice=self.invoice()
+        tax=72 if behavior=='exclusive' else 64
+        total=672 if behavior=='exclusive' else 600
+        invoice.update(amount_paid=total,amount_due=total,total=total,total_excluding_tax=total-tax,
+                       total_taxes=[{'amount':tax,'tax_behavior':behavior}],
+                       automatic_tax={'enabled':True,'status':'complete'})
+        return invoice,sub
 
     def event(self,kind='invoice.paid',eid='evt_mock',oid='in_mock'):
         return {'id':eid,'type':kind,'livemode':False,'data':{'object':{'id':oid}}}
@@ -95,6 +109,7 @@ class CommerceTests(unittest.TestCase):
         checkout=[c for c in calls if c[0]=='checkout/sessions'];self.assertEqual(len(checkout),1)
         self.assertEqual(checkout[0][1]['line_items[0][price]'],'price_explore')
         self.assertEqual(checkout[0][1]['allowed_payment_method_types[0]'],'card')
+        self.assertEqual(checkout[0][1]['managed_payments[enabled]'],'false')
         self.assertNotIn('payment_method_types[0]',checkout[0][1])
         self.assertEqual(checkout[0][1]['success_url'],'https://agora.example.com/agora/membership?payment=success')
         self.assertEqual(self.sql('SELECT amount FROM billing_orders'),[(600,)])
@@ -207,6 +222,99 @@ class CommerceTests(unittest.TestCase):
         for change in ({'amount_paid':1},{'currency':'usd'},{'customer':'cus_other'}):
             with self.assertRaises(Exception):self.deliver_invoice(invoice={**self.invoice(),**change})
         self.assertEqual(self.balance(),50);self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_events'),[(0,)])
+
+    def test_managed_checkout_uses_stripe_methods_and_support_is_separate(self):
+        self.app.config['STRIPE_MANAGED_PAYMENTS']=True
+        def stripe(path,data=None,**kw):
+            return {'id':'cus_alice'} if path=='customers' else {'id':'cs_'+data['mode'],'url':'https://checkout.stripe.com/c/pay/mock'}
+        with patch('server.gizmoapp_server.commerce.stripe_request',side_effect=stripe) as provider:
+            self.assertEqual(self.post('api/membership/checkout',{'kind':'membership','plan':'spark','operation':'d'*32}).status_code,200)
+            values=provider.call_args.args[1]
+            self.assertEqual(values['managed_payments[enabled]'],'true')
+            self.assertNotIn('allowed_payment_method_types[0]',values)
+            self.assertNotIn('automatic_tax[enabled]',values)
+            self.app.config['DONATIONS_ENABLED']=False
+            self.assertFalse(self.client.get('/agora/api/membership').json['donationsEnabled'])
+            before=provider.call_count
+            self.assertEqual(self.post('api/membership/checkout',{'kind':'donation','amount':500,'operation':'e'*32}).status_code,503)
+            self.assertEqual(provider.call_count,before)
+            self.app.config['DONATIONS_ENABLED']=True
+            self.assertEqual(self.post('api/membership/checkout',{'kind':'donation','amount':500,'operation':'e'*32}).status_code,200)
+            self.assertEqual(provider.call_args.args[1]['managed_payments[enabled]'],'false')
+            self.assertEqual(provider.call_args.args[1]['submit_type'],'pay')
+
+    def test_managed_tax_exclusive_invoice_adds_plan_credits_once(self):
+        before=self.client.get('/agora/api/account/session').json
+        invoice,sub=self.managed_invoice()
+        self.deliver_invoice(invoice=invoice,sub=sub)
+        self.deliver_invoice(self.event(eid='evt_repeat'),invoice=invoice,sub=sub)
+        self.assertEqual(self.balance(),300)
+        self.assertEqual(self.sql('SELECT amount,replies FROM billing_invoices'),[(672,250)])
+        self.assertEqual(len(self.sql('SELECT * FROM billing_mail')),1)
+        after=self.client.get('/agora/api/account/session').json
+        self.assertEqual(set(before),set(after))
+        self.assertEqual(set(before['usage']),set(after['usage']))
+        self.assertEqual(after['usage']['remaining'],before['usage']['remaining']+250)
+
+    def test_managed_inclusive_tax_and_local_presentment_do_not_change_credits(self):
+        invoice,sub=self.managed_invoice('inclusive')
+        sub['presentment_details']={'presentment_currency':'eur'}
+        self.deliver_invoice(invoice=invoice,sub=sub)
+        self.assertEqual(self.balance(),300)
+        self.assertEqual(self.sql('SELECT amount FROM billing_invoices'),[(600,)])
+
+    def test_managed_zero_tax_invoice_is_supported(self):
+        invoice,sub=self.managed_invoice()
+        invoice.update(total_taxes=[],total=600,amount_paid=600,amount_due=600,total_excluding_tax=600)
+        self.deliver_invoice(invoice=invoice,sub=sub)
+        self.assertEqual(self.balance(),300)
+
+    def test_managed_checkout_and_invoice_events_share_one_grant(self):
+        invoice,sub=self.managed_invoice()
+        self.sql('INSERT INTO billing_customers VALUES (?,?)',('alice','cus_alice'))
+        self.sql("INSERT INTO billing_orders(id,user_id,kind,plan,amount,created_at,expires_at) VALUES ('managed_order','alice','membership','explore',600,1,2)")
+        remote={'id':'cs_managed','mode':'subscription','payment_status':'paid','status':'complete','customer':'cus_alice','client_reference_id':'managed_order','currency':'cad','amount_total':672,'invoice':'in_mock','subscription':'sub_mock'}
+        def stripe(path):
+            return remote if path.startswith('checkout/') else invoice if path.startswith('invoices/') else sub
+        with self.app.app_context(),patch('server.gizmoapp_server.commerce.stripe_request',side_effect=stripe):
+            handle_event(self.event('checkout.session.completed','evt_checkout','cs_managed'))
+            handle_event(self.event())
+        self.assertEqual(self.balance(),300)
+        self.assertEqual(self.sql('SELECT state FROM billing_orders'),[('paid',)])
+        self.assertEqual(len(self.sql('SELECT * FROM billing_mail')),1)
+
+    def test_managed_mismatched_tax_totals_and_adjustments_rollback(self):
+        changes=[{'amount_paid':600},{'total':600},{'subtotal':500},{'amount_due':600},
+            {'starting_balance':-72},{'amount_remaining':1},
+            {'total_taxes':[{'amount':72,'tax_behavior':'inclusive'}]},
+            {'total_taxes':[{'amount':-1,'tax_behavior':'exclusive'}]},
+            {'total_discount_amounts':[{'amount':10}]},
+            {'automatic_tax':{'enabled':True,'status':'requires_location_inputs'}}]
+        for change in changes:
+            with self.subTest(change=change):
+                invoice,sub=self.managed_invoice();invoice.update(change)
+                with self.assertRaises(Exception):self.deliver_invoice(invoice=invoice,sub=sub)
+        self.assertEqual(self.balance(),50)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_events'),[(0,)])
+
+    def test_proration_extra_lines_and_quantity_are_not_monthly_grants(self):
+        for change in ({'quantity':2},{'amount':300},{'proration':True},{'currency':'usd'}):
+            invoice,sub=self.managed_invoice();invoice['lines']['data'][0].update(change)
+            with self.assertRaises(Exception):self.deliver_invoice(invoice=invoice,sub=sub)
+        invoice,sub=self.managed_invoice();invoice['lines']['has_more']=True
+        with self.assertRaises(Exception):self.deliver_invoice(invoice=invoice,sub=sub)
+        self.assertEqual(self.balance(),50)
+
+    def test_standard_invoice_does_not_silently_accept_new_tax(self):
+        invoice,_=self.managed_invoice()
+        with self.assertRaises(Exception):self.deliver_invoice(invoice=invoice)
+        self.assertEqual(self.balance(),50)
+
+    def test_managed_email_does_not_present_tax_inclusive_payment_as_plan_price(self):
+        with self.app.test_request_context():
+            rendered=email_content('membership',{'plan':'explore','replies':250,'amount':672,'periodEnd':2000000000,'managed':True})
+        self.assertNotIn('6.72 per month',str(rendered))
+        self.assertIn('payment receipt',str(rendered))
 
     def test_donation_confirms_once_without_reply_grant(self):
         self.sql('INSERT INTO billing_customers VALUES (?,?)',('alice','cus_alice'))

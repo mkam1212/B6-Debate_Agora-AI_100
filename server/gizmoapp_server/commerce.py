@@ -17,6 +17,7 @@ from .account_usage import ensure_wallet
 from .config import scoped_path
 from .db import get_db, WRITE_LOCK
 from .views import _public_prefix
+from .commerce_validation import validate_paid_cycle
 
 PLANS = {
     'spark': {'name': 'Spark', 'amount': 300, 'replies': 100, 'description': 'A little room to think.'},
@@ -50,6 +51,10 @@ def portal_enabled():
 
 def enabled():
     return bool(current_app.config.get('BILLING_ENABLED') and portal_enabled() and current_app.config.get('STRIPE_WEBHOOK_SECRET') and all(current_app.config.get('STRIPE_PRICE_'+p.upper().replace('-', '_')) for p in PLANS))
+
+
+def donations_enabled():
+    return enabled() and bool(current_app.config.get('DONATIONS_ENABLED'))
 
 
 def stripe_request(path, data=None, *, key=None):
@@ -164,6 +169,8 @@ def create_checkout(user, data):
         amount = data['amount']
     else:
         raise AccountError('Choose a plan or enter CAD $2–$1,000.')
+    if kind == 'donation' and not donations_enabled():
+        raise AccountError('Support payments open soon.', 503)
     op = data.get('operation', '')
     if not isinstance(op, str) or not re.fullmatch(r'[a-f0-9]{32}',op):
         raise AccountError('Reopen this form and try again.')
@@ -212,13 +219,19 @@ def create_checkout(user, data):
         'success_url':origin+('membership' if kind=='membership' else 'donate')+'?payment=success',
         'cancel_url':origin+('membership' if kind=='membership' else 'donate')+'?payment=cancelled',
         'expires_at':row['expires_at'], 'line_items[0][quantity]':1,
-        'allowed_payment_method_types[0]':'card', 'allow_promotion_codes':'false'}
+        'allow_promotion_codes':'false'}
+    managed = kind == 'membership' and bool(current_app.config.get('STRIPE_MANAGED_PAYMENTS'))
+    values['managed_payments[enabled]'] = 'true' if managed else 'false'
+    if not managed:
+        values['allowed_payment_method_types[0]'] = 'card'
     if kind=='membership':
         values.update({'line_items[0][price]':current_app.config['STRIPE_PRICE_'+plan.upper().replace('-','_')],
                        'subscription_data[metadata][agora_user_id]':user['id']})
     else:
         values.update({'line_items[0][price_data][currency]':'cad', 'line_items[0][price_data][unit_amount]':amount,
-            'line_items[0][price_data][product_data][name]':'Support Debate Agora', 'submit_type':'donate'})
+            'line_items[0][price_data][product_data][name]':'Support Debate Agora',
+            'line_items[0][price_data][product_data][description]':'An optional tip for using Debate Agora. No extra replies or membership.',
+            'submit_type':'pay'})
     remote = stripe_request('checkout/sessions', values, key='checkout-'+row['id'])
     url=remote.get('url','')
     if urlsplit(url).scheme!='https' or urlsplit(url).hostname!='checkout.stripe.com':
@@ -262,7 +275,7 @@ def _subscription(remote):
     if not row:
         return None
     items=remote.get('items',{}).get('data',[])
-    if len(items)!=1 or items[0].get('quantity',1)!=1:
+    if remote.get('items',{}).get('has_more') or len(items)!=1 or items[0].get('quantity',1)!=1:
         raise AccountError('Unexpected membership items.',400)
     price=items[0]['price']
     plans={current_app.config.get('STRIPE_PRICE_'+key.upper().replace('-','_')):key for key in PLANS}
@@ -280,6 +293,11 @@ def handle_event(event):
     remote=None; sub=None; invoice=None; member=None
     if kind in ('checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.expired'):
         remote=stripe_request('checkout/sessions/'+oid)
+        if remote.get('mode') == 'subscription' and remote.get('payment_status') == 'paid':
+            # The paid invoice is authoritative for both taxed Checkout and renewals.
+            invoice = stripe_request('invoices/'+object_id(remote.get('invoice')))
+            sub = stripe_request('subscriptions/'+object_id(remote.get('subscription')))
+            member = _subscription(sub)
     elif kind in ('invoice.paid','invoice.payment_failed'):
         invoice=stripe_request('invoices/'+oid)
         subid=invoice.get('subscription') or ((invoice.get('parent') or {}).get('subscription_details') or {}).get('subscription')
@@ -301,7 +319,14 @@ def handle_event(event):
                         db.execute("UPDATE billing_orders SET state='expired' WHERE id=? AND state!='paid'",(order['id'],))
                     elif remote.get('payment_status')=='paid':
                         expected_mode='payment' if order['kind']=='donation' else 'subscription'
-                        if remote.get('currency')!='cad' or remote.get('amount_total')!=order['amount'] or remote.get('mode')!=expected_mode:
+                        if remote.get('currency')!='cad' or remote.get('mode')!=expected_mode:
+                            raise AccountError('Payment total does not match.',400)
+                        if order['kind'] == 'membership':
+                            invoice_sub = invoice.get('subscription') or ((invoice.get('parent') or {}).get('subscription_details') or {}).get('subscription')
+                            if member != (order['user_id'], order['plan']) or invoice.get('status') != 'paid' or object_id(invoice_sub) != object_id(sub) or remote.get('amount_total') != invoice.get('total'):
+                                raise AccountError('Membership checkout does not match its invoice.',400)
+                            validate_paid_cycle(invoice, sub, order['amount'])
+                        elif remote.get('amount_total')!=order['amount']:
                             raise AccountError('Payment total does not match.',400)
                         db.execute("UPDATE billing_orders SET state='paid',session_id=? WHERE id=?",(oid,order['id']))
                         if order['kind']=='donation':
@@ -311,10 +336,9 @@ def handle_event(event):
                 db.execute('INSERT INTO billing_subscriptions(id,user_id,plan,status,cancel_at_end,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET plan=excluded.plan,status=excluded.status,cancel_at_end=excluded.cancel_at_end,updated_at=excluded.updated_at',
                     (object_id(sub),uid,plan,sub['status'],int(bool(sub.get('cancel_at_period_end') or sub.get('cancel_at'))),now))
                 if invoice and invoice.get('status')=='paid' and invoice.get('billing_reason') in ('subscription_create','subscription_cycle'):
-                    lines=invoice.get('lines',{}).get('data',[])
-                    if len(lines)!=1 or object_id(invoice.get('customer'))!=object_id(sub['customer']) or invoice.get('currency')!='cad' or invoice.get('amount_paid')!=PLANS[plan]['amount']:
+                    if object_id(invoice.get('customer'))!=object_id(sub['customer']):
                         raise AccountError('Invoice does not match a membership cycle.',400)
-                    line=lines[0]
+                    line=validate_paid_cycle(invoice, sub, PLANS[plan]['amount'])
                     priceid=line.get('price') or line.get('pricing',{}).get('price_details',{}).get('price')
                     if object_id(priceid)!=current_app.config['STRIPE_PRICE_'+plan.upper().replace('-','_')]:
                         raise AccountError('Invoice plan does not match.',400)
@@ -324,7 +348,7 @@ def handle_event(event):
                     inserted=db.execute('INSERT OR IGNORE INTO billing_invoices VALUES (?,?,?,?,?,?,?,?,?)', (invoice['id'],sub['id'],uid,plan,invoice['amount_paid'],PLANS[plan]['replies'],start,end,now)).rowcount
                     if inserted:
                         credit(db,uid,'membership',invoice['id'],PLANS[plan]['replies'])
-                        queue_mail(db,'invoice:'+invoice['id'],uid,'membership',{'plan':plan,'amount':invoice['amount_paid'],'replies':PLANS[plan]['replies'],'periodEnd':end})
+                        queue_mail(db,'invoice:'+invoice['id'],uid,'membership',{'plan':plan,'amount':invoice['amount_paid'],'replies':PLANS[plan]['replies'],'periodEnd':end,'managed':(sub.get('managed_payments') or {}).get('enabled') is True})
                     db.execute('UPDATE billing_subscriptions SET period_start=CASE WHEN period_end<? THEN ? ELSE period_start END,period_end=MAX(period_end,?) WHERE id=?',(end,start,end,sub['id']))
                     db.execute("UPDATE billing_orders SET state='paid' WHERE user_id=? AND kind='membership' AND state IN ('open','pending')",(uid,))
             db.execute('INSERT INTO billing_events VALUES (?,?,?)',(event['id'],kind,now))
@@ -350,7 +374,7 @@ def register_commerce_routes(app):
     @app.get(scoped_path(prefix,'api/membership'))
     def membership_info():
         user=current_user()
-        return jsonify(enabled=enabled(), portalAvailable=portal_enabled(), plans=[{'id':key,**value} for key,value in PLANS.items()], membership=membership_state(user['id']) if user else None)
+        return jsonify(enabled=enabled(), donationsEnabled=donations_enabled(), managedPayments=bool(current_app.config.get('STRIPE_MANAGED_PAYMENTS')), portalAvailable=portal_enabled(), plans=[{'id':key,**value} for key,value in PLANS.items()], membership=membership_state(user['id']) if user else None)
 
     @app.post(scoped_path(prefix,'api/membership/checkout'))
     def checkout():

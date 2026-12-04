@@ -231,6 +231,8 @@ def load_settings(shell_variant: str | None = None, repo_root: Path | None = Non
         "RESEND_API_KEY": environ.get("RESEND_API_KEY", ""),
         "RESEND_FROM_EMAIL": environ.get("RESEND_FROM_EMAIL", ""),
         "BILLING_ENABLED": _parse_bool(environ.get("GIZMO_BILLING_ENABLED"), name="GIZMO_BILLING_ENABLED", default=False),
+        "DONATIONS_ENABLED": _parse_bool(environ.get("GIZMO_DONATIONS_ENABLED"), name="GIZMO_DONATIONS_ENABLED", default=False),
+        "STRIPE_MANAGED_PAYMENTS": _parse_bool(environ.get("STRIPE_MANAGED_PAYMENTS"), name="STRIPE_MANAGED_PAYMENTS", default=False),
         "STRIPE_SECRET_KEY": environ.get("STRIPE_SECRET_KEY", ""),
         "STRIPE_WEBHOOK_SECRET": environ.get("STRIPE_WEBHOOK_SECRET", ""),
         "STRIPE_PRICE_SPARK": environ.get("STRIPE_PRICE_SPARK", ""),
