@@ -1,4 +1,4 @@
-import { AGENT_AVATARS, agentAvatarId, agentAvatarSvg, isAgentAvatar } from './agent-avatars.js?v=characters-104';
+import { AGENT_AVATARS, agentAvatarId, agentAvatarSvg, isAgentAvatar } from './agent-avatars.js?v=startup-111';
 
 export const esc = (value) => String(value ?? "")
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")

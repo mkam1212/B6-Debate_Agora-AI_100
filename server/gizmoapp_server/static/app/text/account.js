@@ -1,4 +1,4 @@
-import { esc, icon, avatar, avatarColorPicker, getAvatarColor, syncAvatarColorPreview } from "./ui.js?v=allowance-78";
+import { esc, icon, avatar, avatarColorPicker, getAvatarColor, syncAvatarColorPreview } from "./ui.js?v=startup-111";
 
 export function createAccount({ basePath, open, dialog, notify, changed, beforeSignOut, afterSignOut, usageChanged }) {
   let user = null;

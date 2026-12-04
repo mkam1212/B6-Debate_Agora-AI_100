@@ -1,5 +1,5 @@
-import { esc, icon } from './ui.js';
-import { MAX_IMAGES, MAX_FILES, MAX_FILE_BYTES, IMAGE_EXTENSIONS, FILE_EXTENSIONS, fileSize } from './attachment-utils.js';
+import { esc, icon } from './ui.js?v=startup-111';
+import { MAX_IMAGES, MAX_FILES, MAX_FILE_BYTES, IMAGE_EXTENSIONS, FILE_EXTENSIONS, fileSize } from './attachment-utils.js?v=startup-111';
 
 export function createAttachments({ basePath, getState, changed, notify, open, dialog }) {
   const uploading = new Map();

@@ -1,4 +1,4 @@
-import { agentAvatarId, isAgentAvatar } from './agent-avatars.js?v=characters-104';
+import { agentAvatarId, isAgentAvatar } from './agent-avatars.js?v=startup-111';
 // Starting points for the "Add agent" dialog. Each is a fallback profile for its role
 // type; the dialog asks the server for one tailored to the debate's question first.
 // The first three mirror the default agents (Avery, Jordan, Casey).

@@ -1,4 +1,4 @@
-import { esc, icon } from "./ui.js?v=navigation-87";
+import { esc, icon } from "./ui.js?v=startup-111";
 
 const sorted = items => [...new Map(items.map(item => [item.id, item])).values()]
   .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));

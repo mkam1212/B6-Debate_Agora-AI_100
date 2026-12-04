@@ -1,6 +1,6 @@
-import { agentAvatarId } from './agent-avatars.js?v=characters-104';
-import { requestJson, requestEventStream } from '../api.js?v=flow-77';
-import { discussionTurnDelay, conversationMention } from './interaction-utils.js?v=host-billing-94';
+import { agentAvatarId } from './agent-avatars.js?v=startup-111';
+import { requestJson, requestEventStream } from '../api.js?v=startup-111';
+import { discussionTurnDelay, conversationMention } from './interaction-utils.js?v=startup-111';
 
 export function canRunRound(room, userId, now = Date.now()) {
   return Boolean(room?.enabled && room.controllerId === userId && room.leaseUntil * 1000 > now && !room.busy);

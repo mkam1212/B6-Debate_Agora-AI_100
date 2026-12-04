@@ -1,4 +1,4 @@
-import { esc, icon, avatar } from './ui.js?v=allowance-78';
+import { esc, icon, avatar } from './ui.js?v=startup-111';
 
 export function createSharing({ basePath, appPath, getState, getUser, request, open, dialog, notify, showPopover, closePopover, refresh, sync, ensureSignedIn, switchAccount }) {
   let selectedTab = 'people', busy = false, observer, lastMembers = '';

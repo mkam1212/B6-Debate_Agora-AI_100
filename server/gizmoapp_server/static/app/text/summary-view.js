@@ -1,4 +1,4 @@
-import { esc } from "./ui.js?v=dialogs-68";
+import { esc } from "./ui.js?v=startup-111";
 
 const headings = /^(what changed|the key trade-off|evidence & unknowns|where they agree|areas? of agreement|common ground|consensus|main views|main perspectives|key perspectives|perspectives|the disagreement|disagreements?|open questions?|unresolved questions?|a useful next step|next[- ]step suggestions?|next steps?|core question|key takeaways)\s*(?:[:：]\s*(.*))?$/i;
 

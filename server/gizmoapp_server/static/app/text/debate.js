@@ -1,19 +1,19 @@
-import { agentAvatarId, isAgentAvatar, assignAgentAvatars } from './agent-avatars.js?v=characters-104';
-import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=allowance-78";
-import { requestEventStream, requestJson } from "../api.js?v=flow-77";
-import { icon, initials, agentName, avatar, agentAvatarPicker, installAvatarPickerDismissal, randomAvatarColor, isAvatarColor } from "./ui.js?v=characters-104";
-import { createWorkspace } from "./workspace.js?v=demo-agents-109";
-import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=demo-agents-109";
-import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=demo-agents-109";
-import { renderSummaryCopy } from "./summary-view.js?v=allowance-78";
-import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=web-75";
-import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=reasoned-exchange-98";
-import { rememberDraft, recoverDraft, acknowledgeDraft } from "./drafts.js";
-import { rememberAttachments, recoverAttachments, acknowledgeAttachments, attachmentIds } from "./attachment-utils.js";
-import { createAppNavigation, createViewPositions } from "./navigation.js?v=navigation-87";
+import { agentAvatarId, isAgentAvatar, assignAgentAvatars } from './agent-avatars.js?v=startup-111';
+import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=startup-111";
+import { requestEventStream, requestJson } from "../api.js?v=startup-111";
+import { icon, initials, agentName, avatar, agentAvatarPicker, installAvatarPickerDismissal, randomAvatarColor, isAvatarColor } from "./ui.js?v=startup-111";
+import { createWorkspace } from "./workspace.js?v=startup-111";
+import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=startup-111";
+import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=startup-111";
+import { renderSummaryCopy } from "./summary-view.js?v=startup-111";
+import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=startup-111";
+import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=startup-111";
+import { rememberDraft, recoverDraft, acknowledgeDraft } from "./drafts.js?v=startup-111";
+import { rememberAttachments, recoverAttachments, acknowledgeAttachments, attachmentIds } from "./attachment-utils.js?v=startup-111";
+import { createAppNavigation, createViewPositions } from "./navigation.js?v=startup-111";
 
-import { createCollaboration } from "./collaboration.js?v=characters-104";
-import { participantStack } from "./participant-stack.js?v=multiplayer-92";
+import { createCollaboration } from "./collaboration.js?v=startup-111";
+import { participantStack } from "./participant-stack.js?v=startup-111";
 
 installAvatarPickerDismissal(document);
 

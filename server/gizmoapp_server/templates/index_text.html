@@ -8,6 +8,28 @@
     <meta name="theme-color" content="#faf9f6">
     <base href="{{ base_href }}">
     <link rel="icon" href="{{ icon_url }}" sizes="192x192">
+    <!-- Fetch the full startup module graph together, before import parsing creates a waterfall. -->
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/debate.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/agent-avatars.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/start-flow.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}api.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/ui.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/workspace.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/account.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/sources.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/attachments.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/attachment-utils.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/interaction-utils.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/agent-templates.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/folders.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/sharing.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/demo-view.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/demo-conversation.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/summary-view.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/drafts.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/navigation.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/collaboration.js?v=startup-111">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/participant-stack.js?v=startup-111">
     <link rel="stylesheet" href="{{ shared_asset_base }}base.css">
     <link rel="stylesheet" href="{{ asset_base }}surface-tokens.css?v=glass-31">
     <link rel="stylesheet" href="{{ asset_base }}debate.css?v=characters-104">
@@ -35,6 +57,6 @@
 
     <script id="gizmoapp-config" type="application/json">{{ client_config | tojson }}</script>
     <script src="{{ shared_asset_base }}boot.js"></script>
-    <script type="module" src="{{ asset_base }}debate.js?v=demo-agents-109"></script>
+    <script type="module" src="{{ asset_base }}debate.js?v=startup-111"></script>
   </body>
 </html>

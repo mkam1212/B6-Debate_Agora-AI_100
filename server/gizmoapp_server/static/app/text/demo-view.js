@@ -1,6 +1,6 @@
-import { esc, icon, avatar, agentName } from './ui.js?v=characters-104';
-import { renderCitedText, trustedCitations } from './sources.js?v=web-75';
-import { DEMO_QUERY, DEMO_TITLE } from './demo-conversation.js?v=demo-agents-109';
+import { esc, icon, avatar, agentName } from './ui.js?v=startup-111';
+import { renderCitedText, trustedCitations } from './sources.js?v=startup-111';
+import { DEMO_QUERY, DEMO_TITLE } from './demo-conversation.js?v=startup-111';
 
 export function renderDemoSidebar(appPath, selected) {
   return `<div class="recent-item filed-session sidebar-demo${selected ? ' is-current' : ''}"><a class="filed-session-link" data-workspace="session" href="${esc(appPath)}/debate?demo=${DEMO_QUERY}" ${selected ? 'aria-current="page"' : ''} title="${esc(DEMO_TITLE)}"><span>${esc(DEMO_TITLE)}</span></a></div>`;
