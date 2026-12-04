@@ -2,7 +2,9 @@ import { agentAvatarId, isAgentAvatar, assignAgentAvatars } from './agent-avatar
 import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=allowance-78";
 import { requestEventStream, requestJson } from "../api.js?v=flow-77";
 import { icon, initials, agentName, avatar, agentAvatarPicker, installAvatarPickerDismissal, randomAvatarColor, isAvatarColor } from "./ui.js?v=characters-104";
-import { createWorkspace } from "./workspace.js?v=commerce-105";
+import { createWorkspace } from "./workspace.js?v=demo-107";
+import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=demo-107";
+import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=demo-107";
 import { renderSummaryCopy } from "./summary-view.js?v=allowance-78";
 import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=web-75";
 import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=reasoned-exchange-98";
@@ -176,7 +178,8 @@ function sessionIdFromLocation() {
 
 const state = {
   stage: stageFromLocation(),
-  readOnly: Boolean(new URLSearchParams(location.search).get("share")),
+  demo: isDemoRoute(new URL(location.href)),
+  readOnly: isDemoRoute(new URL(location.href)) || Boolean(new URLSearchParams(location.search).get("share")),
   archived: false,
   title: "",
   access: "owner",
@@ -271,6 +274,7 @@ function rememberViewPosition() {
     followLatest: list ? isMessageListNearBottom(list) : true,
     roleTop: roles?.scrollTop || 0,
     roleLeft: roles?.scrollLeft || 0,
+    demoSearches: [...appView.querySelectorAll('[data-demo-message]:has(.demo-search[open])')].map(item => item.dataset.demoMessage),
   });
 }
 function setNavigationBusy(busy) {
@@ -288,6 +292,7 @@ function draftKey(sessionId = state.sessionId) {
   return `agora-unsent:${BASE_PATH}:${sessionId}`;
 }
 function rememberComposeDraft() {
+  if (state.demo) return;
   if (state.sessionId) rememberDraft(draftStorage(), draftKey(), state.composeDraft, state.sessionRevisions.get(state.sessionId));
   rememberAttachments(draftStorage(), draftKey(state.sessionId || "new"), state.draftAttachments, state.sessionId ? state.sessionRevisions.get(state.sessionId) : 0);
 }
@@ -663,14 +668,14 @@ function renderDock() {
   return `<aside id="debate-details" class="details-dock" aria-label="Debate details">
     <div class="drawer-heading details-heading"><h2>Debate details</h2><button class="icon-button drawer-close" data-workspace="close-drawers" aria-label="Close debate details">${icon("close")}</button></div>
     <section class="dock-card room-card" aria-label="Sharing and participants">
-      <div class="room-top"><span class="room-mode">${state.readOnly ? 'View only' : state.collaboration?.members?.filter(p => p.role !== 'invited').length > 1 ? 'Shared conversation' : state.sharingEnabled ? 'Link sharing on' : 'Private debate'}</span>${!state.readOnly ? `<button class="share-button" data-workspace="share" ${state.sessionId ? "" : "disabled"}>${icon(state.access === "member" ? "users" : "share")}${state.access === "member" ? "People" : "Share"}</button>` : ''}</div>
-      ${state.readOnly ? '<p class="viewer-meta">Shared conversation · Updates live</p>' : `<div class="people-stack" aria-label="Participants: ${esc(shown.map(participantName).join(", "))}">${shown.map((person,index) => `<span class="participant-avatar" title="${esc(participantName(person))}" style="z-index:${3-index}">${avatar(person,index)}</span>`).join("")}</div>`}
+      <div class="room-top"><span class="room-mode">${state.demo ? 'Example debate' : state.readOnly ? 'View only' : state.collaboration?.members?.filter(p => p.role !== 'invited').length > 1 ? 'Shared conversation' : state.sharingEnabled ? 'Link sharing on' : 'Private debate'}</span>${!state.readOnly ? `<button class="share-button" data-workspace="share" ${state.sessionId ? "" : "disabled"}>${icon(state.access === "member" ? "users" : "share")}${state.access === "member" ? "People" : "Share"}</button>` : ''}</div>
+      ${state.readOnly ? `<p class="viewer-meta">${state.demo ? 'Prewritten · No credits used' : 'Shared conversation · Updates live'}</p>` : `<div class="people-stack" aria-label="Participants: ${esc(shown.map(participantName).join(", "))}">${shown.map((person,index) => `<span class="participant-avatar" title="${esc(participantName(person))}" style="z-index:${3-index}">${avatar(person,index)}</span>`).join("")}</div>`}
     </section>
     <section class="dock-card agents-card" aria-labelledby="agents-title">
-      <div class="card-heading"><h2 id="agents-title">Agents <span class="count-badge">${state.roles.length}</span></h2></div><p class="agent-transparency" title="These are simulated perspectives using a shared AI model. Agreement between agents is not independent verification.">AI perspectives · shared model</p>
+      <div class="card-heading"><h2 id="agents-title">Agents <span class="count-badge">${state.roles.length}</span></h2></div><p class="agent-transparency" title="These are simulated perspectives using a shared AI model. Agreement between agents is not independent verification.">${state.demo ? 'Scripted AI perspectives' : 'AI perspectives · shared model'}</p>
       <ul class="dock-agents">${state.roles.map((role, index) => `<li>${viewingAgents ? '<div class="dock-agent-row viewer-agent">' : `<button class="dock-agent-row" data-action="edit-agents" data-role-id="${esc(role.id)}" aria-label="Edit ${esc(agentName(role))}" ${canEdit ? "" : "disabled"}>`}${avatar(role, index)}<span class="dock-agent-copy"><strong data-role-name="${esc(role.id)}">${esc(agentName(role))}</strong><span data-role-identity="${esc(role.id)}">${esc(roleIdentityLabel(role))}</span></span>${viewingAgents ? '</div>' : `${icon("more")}</button>`}</li>`).join("")}</ul>
       ${!state.readOnly && state.access === "owner" ? `<button class="add-agent" data-action="dock-add-role" ${canEdit && state.roles.length < MAX_PARTICIPANTS ? "" : "disabled"}>${icon("plus")}Add agent</button>` : ''}
-      <div class="style-control conversation-style-control"><label for="conversation-style">Conversation style</label><div class="select-shell conversation-style-select"><select id="conversation-style" data-conversation-style ${state.groupBuilt && !state.readOnly && state.access === "owner" && !state.collaboration?.busy ? "" : "disabled"}>${Object.keys(CONVERSATION_STYLES).map(style => `<option ${conversationStyle() === style ? "selected" : ""}>${style}</option>`).join("")}</select>${icon("right")}</div></div>
+      ${state.demo ? '' : `<div class="style-control conversation-style-control"><label for="conversation-style">Conversation style</label><div class="select-shell conversation-style-select"><select id="conversation-style" data-conversation-style ${state.groupBuilt && !state.readOnly && state.access === "owner" && !state.collaboration?.busy ? "" : "disabled"}>${Object.keys(CONVERSATION_STYLES).map(style => `<option ${conversationStyle() === style ? "selected" : ""}>${style}</option>`).join("")}</select>${icon("right")}</div></div>`}
     </section>
     <section class="dock-card resources-card" aria-label="Conversation resources">
       <button data-action="summary" ${summaryActionDisabled() ? "disabled" : ""} title="${esc(summaryWaitMessage() || "Summarize this debate")}">${icon("document")}<span>${state.summaryLoading ? "Summarizing…" : "Summary"}</span>${icon("right")}</button>
@@ -746,6 +751,7 @@ function renderParticipants() {
 }
 
 function isOwnHumanMessage(message) {
+  if (state.demo) return false;
   const userId = workspace.profile()?.id;
   if (!userId) return false;
   if (message.authorId) return message.authorId === userId;
@@ -766,10 +772,10 @@ function renderMessage(message) {
       ? `<span class="message-save-status" data-message-save-id="${esc(message.id)}">${state.saveFailed ? "Not saved" : "Saving…"}</span>`
       : "";
     const author = humanMessageAuthor(message);
-    return `<li class="message message-participant message-human${isOwnHumanMessage(message) ? " message-user" : ""}">${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
+    return `<li class="message message-participant message-human${isOwnHumanMessage(message) ? " message-user" : ""}" ${state.demo ? `data-demo-message="${esc(message.id)}"` : ''}>${avatar(author)}<div class="message-copy"><div class="message-meta"><strong>${esc(author.name)}</strong></div>${workspace.renderAttachments(message.attachments)}${message.body ? `<p>${state.demo ? renderDemoText(message, state.roles) : esc(message.body)}</p>` : ""}${saveStatus}${message.body ? actions : ""}</div></li>`;
   }
   const role = state.roles.find(item => item.id === message.roleId) || { name: "Former agent", kind: "agent", id: message.roleId };
-  return `<li class="message message-participant">${avatar(role, state.roles.indexOf(role))}<div class="message-copy"><div class="message-meta"><strong>${esc(agentName(role))}</strong></div><p>${renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
+  return `<li class="message message-participant" ${state.demo ? `data-demo-message="${esc(message.id)}"` : ''}>${avatar(role, state.roles.indexOf(role))}<div class="message-copy"><div class="message-meta"><strong>${esc(agentName(role))}</strong></div>${state.demo ? renderDemoSearch(message) : ''}<p>${state.demo ? renderDemoText(message, state.roles) : renderCitedText(message.body, message.citations)}</p>${actions}</div></li>`;
 }
 
 function renderStreamingReply() {
@@ -839,8 +845,8 @@ function resizeQuestionInput() {
 
 function renderDebate() {
   return `<section class="screen debate-screen" aria-labelledby="debate-title">
-    <ol class="message-list" aria-label="Conversation messages" aria-live="polite" aria-relevant="additions">${state.messages.map(renderMessage).join("")}${renderStreamingReply()}${state.replyError ? `<li class="message reply-failed">${renderReplyStatus()}</li>` : ""}${state.pendingUserMessages.map(renderPendingChatMessage).join("")}${!state.messages.length && !state.streamingReply && !state.replyError ? '<li class="conversation-empty">Your agents are ready to begin.</li>' : ""}</ol>
-    ${state.readOnly ? `<div class="viewer-footer"><span>${state.access === 'legacy' ? 'Older conversation · read only' : 'View-only conversation'}</span>${state.access === 'legacy' ? '<button class="button button-primary" data-workspace="copy-legacy">Save a private copy</button>' : `<a class="button button-primary" href="${APP_PATH}">Start your own</a>`}</div>` : `<div class="composer-shell">${renderMentionMenu()}
+    <ol class="message-list" aria-label="Conversation messages" aria-live="${state.demo ? 'off' : 'polite'}" aria-relevant="additions">${state.demo ? renderDemoIntro() : ''}${state.messages.map(renderMessage).join("")}${renderStreamingReply()}${state.demo ? renderDemoSummary() : ''}${state.replyError ? `<li class="message reply-failed">${renderReplyStatus()}</li>` : ""}${state.pendingUserMessages.map(renderPendingChatMessage).join("")}${!state.messages.length && !state.streamingReply && !state.replyError ? '<li class="conversation-empty">Your agents are ready to begin.</li>' : ""}</ol>
+    ${state.readOnly ? `<div class="viewer-footer${state.demo ? ' demo-footer' : ''}"><span>${state.demo ? 'Demo · No credits used' : state.access === 'legacy' ? 'Older conversation · read only' : 'View-only conversation'}</span>${state.access === 'legacy' ? '<button class="button button-primary" data-workspace="copy-legacy">Save a private copy</button>' : `<a class="button button-primary" ${state.demo ? 'data-workspace="new"' : ''} href="${APP_PATH}">Start your own</a>`}</div>` : `<div class="composer-shell">${renderMentionMenu()}
     <form class="composer-form" data-form="chat" aria-busy="${state.replyPending}">
       ${workspace.renderAttachments(state.draftAttachments, true)}
       <label class="sr-only" for="chat-input">Your message</label>
@@ -864,13 +870,13 @@ function renderSummaryDialog() {
   const participants = state.roles.filter(role => state.messages.some(message => message.kind === "participant" && message.roleId === role.id));
   summaryDialog.innerHTML = `<div class="summary-dialog-content">
     <header class="summary-dialog-header"><h2 id="summary-dialog-title">Summary</h2><button class="icon-button" type="button" data-action="close-summary" aria-label="Close summary">${icon("close")}</button></header>
-    <div class="summary-context"><h3 title="${esc(state.question)}">${esc(state.question)}</h3><p><span>From this conversation</span><span class="summary-people" aria-label="${esc(participants.map(role => agentName(role)).join(", "))}">${participants.slice(0, 4).map(role => avatar(role)).join("")}</span></p></div>
+    <div class="summary-context"><h3 title="${esc(state.question)}">${esc(state.question)}</h3><p><span>${state.demo ? 'From this prewritten demo' : 'From this conversation'}</span><span class="summary-people" aria-label="${esc(participants.map(role => agentName(role)).join(", "))}">${participants.slice(0, 4).map(role => avatar(role)).join("")}</span></p></div>
     ${state.summaryDirty ? `<p class="summary-stale" role="status">New replies added. Update when ready.</p>` : ""}
     ${state.summaryError ? `<div class="summary-error" role="alert"><p>${esc(state.summaryError)}</p>${state.summaryText ? '<p>Your last summary is still here.</p>' : ""}</div>` : ""}
     ${state.summaryLoading && !state.summaryText ? `<p class="summary-loading" role="status">Generating summary…</p>` : ""}
     ${state.summaryText ? `<div class="summary-copy">${renderSummaryCopy(state.summaryText)}</div>` : ""}
     ${!state.summaryText && !state.summaryLoading && !state.summaryError ? `<p class="summary-empty">See the key trade-off, what the evidence supports, and a useful next step.</p>` : ""}
-    <footer class="summary-dialog-actions"><button class="dialog-text-button" type="button" data-action="copy-summary" ${state.summaryText ? "" : "disabled"}>${icon("copy")}<span>Copy</span></button>${state.summaryText && !state.readOnly ? `<div class="summary-feedback" data-summary-feedback>${state.summaryFeedback !== null ? '<span>Feedback saved. Thank you.</span>' : '<span>Useful?</span><button type="button" data-action="summary-feedback" data-helpful="true">Yes</button><button type="button" data-action="summary-feedback" data-helpful="false">Not yet</button>'}</div>` : ''}<button class="dialog-primary" type="button" data-action="regenerate-summary" ${summaryDisabled || state.readOnly ? "disabled" : ""}>${state.readOnly ? 'View only' : updateLabel}</button></footer>
+    <footer class="summary-dialog-actions"><button class="dialog-text-button" type="button" data-action="copy-summary" ${state.summaryText ? "" : "disabled"}>${icon("copy")}<span>Copy</span></button>${state.summaryText && !state.readOnly ? `<div class="summary-feedback" data-summary-feedback>${state.summaryFeedback !== null ? '<span>Feedback saved. Thank you.</span>' : '<span>Useful?</span><button type="button" data-action="summary-feedback" data-helpful="true">Yes</button><button type="button" data-action="summary-feedback" data-helpful="false">Not yet</button>'}</div>` : ''}${state.demo ? '<button class="dialog-primary" type="button" data-action="close-summary">Done</button>' : `<button class="dialog-primary" type="button" data-action="regenerate-summary" ${summaryDisabled || state.readOnly ? "disabled" : ""}>${state.readOnly ? 'View only' : updateLabel}</button>`}</footer>
   </div>`;
   if (!summaryDialog.open) summaryDialog.showModal();
 }
@@ -910,7 +916,7 @@ function summaryRequestIsCurrent(requestId, sessionId) {
 function closeSummaryDialog() {
   state.summaryOpen = false;
   render();
-  appView.querySelector('[data-action="summary"]')?.focus();
+  appView.querySelector('[data-action="summary"]')?.focus({ preventScroll: true });
 }
 
 async function requestSummary(regenerate = false) {
@@ -980,6 +986,7 @@ function isMessageListNearBottom(list) {
 function render() {
   workspace.renderSidebar();
   document.body.dataset.debateStage = state.stage;
+  document.body.dataset.demo = String(Boolean(state.demo));
   if (state.restoreFailed) {
     renderedViewKey = "";
     stageNavigation.hidden = true;
@@ -992,6 +999,7 @@ function render() {
     : state.stage === "debate" ? renderDebate()
       : renderQuestion();
   const previousMessageList = appView.querySelector(".message-list");
+  const previousDemoSearches = [...appView.querySelectorAll('[data-demo-message]:has(.demo-search[open])')].map(item => item.dataset.demoMessage);
   const nextViewKey = viewKey();
   const changedView = nextViewKey !== renderedViewKey;
   const savedPosition = changedView ? viewPositions.get(nextViewKey) : null;
@@ -1056,9 +1064,14 @@ function render() {
   for (const button of appView.querySelectorAll("button[aria-label]")) button.title = button.getAttribute("aria-label");
   const messageList = appView.querySelector(".message-list");
   if (messageList) {
-    const follow = changedView ? savedPosition?.followLatest !== false : shouldFollowLatest;
+    const openedSearches = changedView ? savedPosition?.demoSearches || [] : previousDemoSearches;
+    for (const item of state.demo ? messageList.querySelectorAll('[data-demo-message]') : []) {
+      const search = item.querySelector('.demo-search');
+      if (search) search.open = openedSearches.includes(item.dataset.demoMessage);
+    }
+    const follow = changedView ? (savedPosition ? savedPosition.followLatest : !state.demo) : shouldFollowLatest;
     messageList.scrollTop = follow ? messageList.scrollHeight
-      : Math.min(changedView ? savedPosition.messageTop : previousMessageScroll, messageList.scrollHeight);
+      : Math.min(changedView ? savedPosition?.messageTop || 0 : previousMessageScroll, messageList.scrollHeight);
   }
   renderedViewKey = nextViewKey;
   if (previousSelection) {
@@ -1999,6 +2012,15 @@ async function handleClick(event) {
     closeSummaryDialog();
   } else if (action === "copy-summary") {
     void copySummary(button);
+  } else if (action === "demo-jump" && state.demo) {
+    const target = [...appView.querySelectorAll('[data-demo-message]')].find(item => item.dataset.demoMessage === button.dataset.demoTarget);
+    if (target) {
+      const search = target.querySelector('.demo-search');
+      if (search) search.open = true;
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }
   } else if (action === "retry-restore") {
     void restoreSession();
   } else if (action === "retry-save") {
@@ -2219,6 +2241,7 @@ async function restoreSession({ url = new URL(location.href), commit = null, isC
     if (incomingStage !== requestedStage) url.pathname = incomingStage === "question" ? APP_PATH : `${APP_PATH}/${incomingStage}`;
     if (!commit()) return false;
     state.sessionId = saved.id;
+    state.demo = false;
     state.access = saved.access;
     state.summaryFeedback = saved.feedback ?? null;
     state.legacyLinkActive = Boolean(saved.legacyLinkActive);
@@ -2307,13 +2330,14 @@ async function handlePopState() {
 
 async function openAppRoute(url, context) {
   if (!context.isCurrent()) return false;
+  if (isDemoRoute(url)) return openDemoRoute(url, context);
   if (url.searchParams.get("session")) return restoreSession({ url, ...context });
   state.restoreSequence += 1;
   url.pathname = APP_PATH;
   if (!context.commit()) return false;
   resetSummaryForSession("");
   Object.assign(state, {
-    sessionId: "", stage: "question", access: "owner", readOnly: false, archived: false, collaboration: null, authors: {},
+    demo: false, sessionId: "", stage: "question", access: "owner", readOnly: false, archived: false, collaboration: null, authors: {},
     title: "", legacyLinkActive: false, sharingEnabled: false, question: (url.searchParams.get("question") || "").slice(0, 2000),
     roles: defaultRoles(), selectedRoleId: "role-1", nextRoleId: 4, groupBuilt: false, customizeFirst: false, debateStarted: false,
     paused: false, waitingForUser: false, roundComplete: false, discussion: null, discussionStartPending: false, messages: [], pendingUserMessages: [],
@@ -2330,6 +2354,25 @@ async function openAppRoute(url, context) {
   if (url.searchParams.get("start") === "1" && state.question.trim() && consumeStartIntent(sessionStorage, state.question)) {
     window.setTimeout(() => { if (context.isCurrent()) void handleSubmit({ target: appView.querySelector('[data-form="question"]'), preventDefault() {} }); }, 0);
   }
+  return true;
+}
+
+function openDemoRoute(url, { commit = () => true, isCurrent = () => true } = {}) {
+  if (!isCurrent()) return false;
+  url.pathname = `${APP_PATH}/debate`;
+  // This is a public fixture, never a real session/share/invitation identifier.
+  for (const key of [...url.searchParams.keys()]) if (key !== 'demo') url.searchParams.delete(key);
+  if (!commit()) return false;
+  cancelActiveWork();
+  state.restoreSequence += 1;
+  if (state.saveTimer !== null) window.clearTimeout(state.saveTimer);
+  state.saveTimer = null;
+  resetSummaryForSession(DEMO_ID);
+  Object.assign(state, createDemoConversation());
+  state.unsavedMessageIds.clear();
+  state.roleEditVersion += 1;
+  workspace.syncRoute();
+  render();
   return true;
 }
 
@@ -2454,6 +2497,9 @@ function clearPrivateView() {
   if (state.saveTimer !== null) window.clearTimeout(state.saveTimer);
   state.saveTimer = null;
   state.sessionId = "";
+  state.demo = false;
+  state.readOnly = false;
+  state.access = 'owner';
   state.collaboration = null;
   state.authors = {};
   state.question = "";
@@ -2542,7 +2588,7 @@ const workspace = createWorkspace({
 const collaboration = createCollaboration({ state, workspace, sessionApi, options: jsonOptions, render, rememberDraft: rememberComposeDraft, checkpoint: maybeSaveCheckpoint });
 void workspace.ready.then(() => workspace.joinFromLocation());
 
-if (!state.sessionId) {
+if (!state.sessionId && !state.demo) {
   state.question = (new URLSearchParams(location.search).get("question") || "").slice(0, 2000);
   state.draftAttachments = recoverAttachments(draftStorage(), draftKey("new"), [], 0);
 }
@@ -2572,7 +2618,11 @@ try {
   });
   window.addEventListener("popstate", handlePopState);
   window.addEventListener("pagehide", handlePageHide);
-  if (state.sessionId) {
+  if (state.demo) {
+    const url = new URL(location.href);
+    openDemoRoute(url, { commit: () => { window.history.replaceState(window.history.state, '', url); return true; } });
+    runtime.markReady();
+  } else if (state.sessionId) {
     void restoreSession().finally(() => runtime.markReady());
   } else {
     if (state.stage !== "question" && !state.question.trim()) {
@@ -2592,7 +2642,7 @@ try {
 // Shared readers follow saved turns, never run agents or spend anyone's allowance.
 let viewerPollBusy = false;
 window.setInterval(async () => {
-  if (!state.readOnly || !state.sessionId || state.restoreFailed || document.hidden || viewerPollBusy) return;
+  if (state.demo || !state.readOnly || !state.sessionId || state.restoreFailed || document.hidden || viewerPollBusy) return;
   const sessionId = state.sessionId;
   const share = new URLSearchParams(location.search).get("share");
   viewerPollBusy = true;

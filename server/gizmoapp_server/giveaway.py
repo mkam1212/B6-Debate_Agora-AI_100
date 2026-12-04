@@ -57,7 +57,7 @@ def draw(user, revision=None):
             count=db.execute('SELECT COUNT(*) FROM giveaway_entries WHERE event_id=?',(EVENT_ID,)).fetchone()[0]
             if count>=event['max_entries']:
                 raise AccountError('All giveaway entries have been used. Thanks for joining us.',409)
-            prizes=[dict(r) for r in db.execute('SELECT * FROM giveaway_prizes WHERE event_id=? AND weight>0 AND (stock IS NULL OR claimed<stock) ORDER BY position',(EVENT_ID,))]
+            prizes=[dict(r) for r in db.execute('SELECT * FROM giveaway_prizes WHERE event_id=? AND retired=0 AND weight>0 AND (stock IS NULL OR claimed<stock) ORDER BY position',(EVENT_ID,))]
             if not prizes:
                 raise AccountError('The giveaway is paused while prizes are updated.',409)
             prize=None
@@ -104,7 +104,7 @@ def register_giveaway_routes(app):
     def giveaway_info():
         from .account_api import current_user
         db=get_db(); event=event_info(db); user=current_user()
-        prizes=[dict(row) for row in db.execute('SELECT * FROM giveaway_prizes WHERE event_id=? ORDER BY position',(EVENT_ID,))]
+        prizes=[dict(row) for row in db.execute('SELECT * FROM giveaway_prizes WHERE event_id=? AND retired=0 ORDER BY position',(EVENT_ID,))]
         chances=probabilities(event,prizes)
         count=db.execute('SELECT COUNT(*) FROM giveaway_entries WHERE event_id=?',(EVENT_ID,)).fetchone()[0]
         now=int(time.time())
@@ -144,7 +144,7 @@ def register_giveaway_routes(app):
         event=event_info(db)
         event['start_local']=datetime.fromtimestamp(event['starts_at'],TZ).strftime('%Y-%m-%dT%H:%M')
         event['end_local']=datetime.fromtimestamp(event['ends_at'],TZ).strftime('%Y-%m-%dT%H:%M')
-        prizes=[dict(r) for r in db.execute('SELECT * FROM giveaway_prizes ORDER BY position')]
+        prizes=[dict(r) for r in db.execute('SELECT * FROM giveaway_prizes WHERE retired=0 ORDER BY position')]
         entries=[dict(r) for r in db.execute('SELECT e.id,e.claim_code,e.contact_email,e.fulfilled_at,e.created_at,u.name,u.email,p.label,p.kind FROM giveaway_entries e JOIN account_users u ON u.id=e.user_id LEFT JOIN giveaway_prizes p ON p.id=e.prize_id ORDER BY e.created_at DESC LIMIT 300')]
         subscriptions=[dict(r) for r in db.execute('SELECT s.*,u.name,u.email FROM billing_subscriptions s JOIN account_users u ON u.id=s.user_id ORDER BY s.updated_at DESC LIMIT 100')]
         donations=[dict(r) for r in db.execute("SELECT o.amount,o.created_at,u.name FROM billing_orders o JOIN account_users u ON u.id=o.user_id WHERE o.kind='donation' AND o.state='paid' ORDER BY o.created_at DESC LIMIT 100")]
@@ -169,7 +169,7 @@ def register_giveaway_routes(app):
                     count=db.execute('SELECT COUNT(*) FROM giveaway_entries').fetchone()[0]
                     maximum=_integer(data.get('maxEntries'),max(1,count),3000)
                     raw=data.get('prizes')
-                    expected=[dict(r) for r in db.execute('SELECT * FROM giveaway_prizes ORDER BY position')]
+                    expected=[dict(r) for r in db.execute('SELECT * FROM giveaway_prizes WHERE retired=0 ORDER BY position')]
                     if not isinstance(raw,list) or len(raw)!=len(expected) or any(not isinstance(p,dict) or not isinstance(p.get('id'),str) for p in raw) or {p['id'] for p in raw}!={p['id'] for p in expected}:
                         raise AccountError('The prize list changed. Refresh this page.')
                     changes=[]
@@ -184,7 +184,7 @@ def register_giveaway_routes(app):
                         if p['kind']=='credits' and stock is not None:
                             raise AccountError('Reply rewards must remain available as the fallback prize.')
                         changes.append((weight,stock,p['id']))
-                    if not any(weight>0 and pid in ('hundred','thirty') for weight,stock,pid in changes):
+                    if not any(weight>0 and pid in ('ten','hundred','thirty') for weight,stock,pid in changes):
                         raise AccountError('Keep at least one reply reward in the pool.')
                     active=data.get('enabled')
                     if type(active)is not bool: raise AccountError('Choose whether the event is open.')

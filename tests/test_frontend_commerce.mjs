@@ -7,9 +7,9 @@ test('donations accept exact CAD cents and reject ambiguous or out-of-range valu
 });
 test('wheel always stops at the server-selected prize without visual drift',()=>{
  let previous=0;
- for(let n=0;n<3;n++)for(let i=0;i<7;i++){
-  const angle=wheelRotation(i,previous);assert.ok(angle>previous+1000);
-  const alignment=(angle+(i+.5)*360/7)%360;assert.ok(Math.min(alignment,360-alignment)<1e-8);previous=angle;
+ for(const count of [7,6,8])for(let i=0;i<count;i++){
+  const angle=wheelRotation(i,previous,count);assert.ok(angle>previous+1000);
+  const alignment=(angle+(i+.5)*360/count)%360;assert.ok(Math.min(alignment,360-alignment)<1e-8);previous=angle;
  }
  assert.throws(()=>wheelRotation(-1));assert.throws(()=>wheelRotation(7));
 });

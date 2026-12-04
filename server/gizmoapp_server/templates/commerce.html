@@ -1,19 +1,49 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#faf9f6"><title>{{ {'membership':'Membership','donate':'Support','spin':'A little luck'}[page] }} · Debate Agora</title><base href="{{ base }}"><link rel="icon" href="{{ base }}icons/icon-192.png"><link rel="stylesheet" href="{{ base }}app/base.css"><link rel="stylesheet" href="{{ assets }}surface-tokens.css?v=glass-31"><link rel="stylesheet" href="{{ assets }}debate.css?v=characters-104"><link rel="stylesheet" href="{{ assets }}app-surfaces.css?v=glass-31"><link rel="stylesheet" href="{{ assets }}dialogs.css?v=mobile-compact-90"><link rel="stylesheet" href="{{ assets }}agent-avatars.css?v=characters-104"><link rel="stylesheet" href="{{ assets }}commerce.css?v=1"></head>
-<body class="commerce-body" data-page="{{ page }}" data-base="{{ base }}"><a href="#commerce-main" class="skip-link">Skip to content</a>
-<header class="commerce-header"><a href="{{ base }}" class="commerce-brand"><img src="{{ assets }}assets/debate-agora-wordmark.png" alt="Debate Agora"></a><div><a href="{{ base }}app" class="commerce-back">Open app <span aria-hidden="true">↗</span></a><button type="button" class="commerce-account" id="commerce-account">Log in</button></div></header>
-<main id="commerce-main"><nav class="commerce-tabs" aria-label="Explore Debate Agora">{% for slug,label in [('membership','Membership'),('donate','Support'),('spin','A little luck')] %}<a href="{{ base }}{{ slug }}" {% if slug==page %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-<div id="payment-note" class="commerce-note" role="status" hidden></div>
-{% if page=='membership' %}
-<section class="commerce-intro"><p class="commerce-eyebrow">For curious minds</p><h1>More room to think.</h1><p>Small memberships for bigger conversations.</p></section>
-<div id="membership-current" hidden class="membership-current"></div><section id="plan-grid" class="plan-grid" aria-label="Membership plans"><p class="commerce-loading" role="status">Loading memberships…</p></section>
-<p id="membership-tax-note" class="commerce-help" hidden>Applicable tax and the final total are shown at checkout.</p>
-<p class="commerce-fine">Prices in Canadian dollars. Billed monthly. Cancel renewal anytime.</p><section class="membership-notes"><article><h2>Same thoughtful company.</h2><p>Every plan includes the same agents, tools and conversations. Choose how much room you need.</p></article><article><h2>Your replies stay yours.</h2><p>Unused replies carry over. Your free and invited replies stay in your account, too.</p></article><article><h2>One account, both places.</h2><p>Use your replies here or in the school workspace.</p></article></section>
-{% elif page=='donate' %}
-<section class="support-layout"><div class="support-copy"><div class="support-art"><img src="{{ assets }}assets/invite-banner-selected-blue-v5-email.jpg" alt="" aria-hidden="true"></div><p class="commerce-eyebrow">A small act of support</p><h1>Good ideas <br>have company.</h1><p>Your support helps keep the conversation going.<br>Thank you for being part of it.</p></div><section class="support-card"><div class="support-icon" id="support-icon"></div><h2>Leave a little kindness.</h2><p>Enjoyed a conversation? Leave a one-time tip.</p><form id="donation-form"><div class="donation-presets" role="group" aria-label="Tip amount">{% for amount in [3,5,10,20] %}<button type="button" data-donation="{{ amount }}" aria-pressed="{{ 'true' if amount==5 else 'false' }}">${{ amount }}</button>{% endfor %}</div><label class="donation-label" for="donation-amount">Your amount</label><div class="donation-input"><span>CAD</span><input id="donation-amount" name="amount" type="text" inputmode="decimal" value="5.00" maxlength="7" autocomplete="off" required aria-describedby="donation-help"></div><p id="donation-help" class="commerce-help">CAD $2–$1,000 · No subscription</p><button class="commerce-primary" id="donation-submit" type="submit">Tip $5 CAD</button><p class="commerce-error" role="alert" id="donation-error"></p></form><p class="support-footnote">An optional tip. No extra replies.<br>No charitable tax receipt is issued.</p></section></section>
-{% else %}
-<section class="commerce-intro spin-intro"><p class="commerce-eyebrow">Our launch-day thank-you</p><h1>A little luck.<br class="mobile-break"> A lot to explore.</h1><p>One free spin. Something good might be waiting.</p><p id="spin-window" class="spin-window">December 4 · 1 pm–midnight · Vancouver</p></section>
-<section class="spin-layout"><div class="wheel-stage"><div class="wheel-pointer" aria-hidden="true"></div><div id="lucky-wheel" class="lucky-wheel" aria-hidden="true"></div><div class="wheel-hub" id="wheel-hub" aria-hidden="true"></div></div><div class="spin-side"><div id="spin-result" class="spin-result" aria-live="polite"></div><button type="button" id="spin-button" class="commerce-primary" disabled>Loading…</button><p id="spin-status" role="status" class="commerce-help"></p><section id="prize-list" class="prize-list" aria-label="Prizes and current odds"></section><p class="commerce-help">Each prize has its own odds, shown above. Wheel slices are decorative.</p></div></section>
-<details class="giveaway-rules"><summary>A few things to know</summary><p>Free to enter. No purchase or payment is needed, and paying does not change your chances. One spin per person and verified account, up to 300 entries. Please do not create extra accounts to enter.</p><p>Open December 4, 2026 at 1:00 pm, closing December 5 at 12:00 am, Vancouver time. Prizes are limited: CAD $20 (1), six months of Explore (2), one month of Explore (10), and candy (100). Reply rewards have no inventory limit.</p><p>Odds are shown before you spin and may change as inventory is claimed or the organizer adjusts the pool. Sold-out prizes leave the pool. The cash prize is not guaranteed to be awarded.</p><p>Replies are credited automatically. Explore prizes add 250 replies each month for the awarded term, with no card or automatic charge. Collect candy from the organizer at the event. Cash winners provide an e-transfer email privately; the organizer sends the prize manually. Keep your claim code until your prize is delivered.</p></details>
-{% endif %}
-<p id="commerce-global-error" class="commerce-error" role="alert"></p><footer class="commerce-footer">Good ideas have company. <a href="{{ base }}app">Back to yours ↗</a></footer></main>
-<dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-dialog-title"></dialog><div id="workspace-toast" class="workspace-toast" role="status" hidden></div><script type="module" src="{{ assets }}commerce.js?v=managed-107"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#faf9f6">
+<title>{{ {'membership':'Membership','donate':'Support','spin':'A little luck'}[page] }} · Debate Agora</title>
+<base href="{{ base }}"><link rel="icon" href="{{ base }}icons/icon-192.png">
+<link rel="stylesheet" href="{{ base }}app/base.css"><link rel="stylesheet" href="{{ assets }}surface-tokens.css?v=glass-31"><link rel="stylesheet" href="{{ assets }}debate.css?v=characters-104"><link rel="stylesheet" href="{{ assets }}app-surfaces.css?v=glass-31"><link rel="stylesheet" href="{{ assets }}dialogs.css?v=mobile-compact-90"><link rel="stylesheet" href="{{ assets }}agent-avatars.css?v=characters-104"><link rel="stylesheet" href="{{ assets }}commerce.css?v=quiet-110">
+</head>
+<body class="commerce-body" data-page="{{ page }}" data-base="{{ base }}">
+<a href="{{ base }}{{ page }}#commerce-main" class="skip-link">Skip to content</a>
+<header class="commerce-header">
+  <a href="{{ base }}" class="commerce-brand"><img src="{{ assets }}assets/debate-agora-wordmark.png" alt="Debate Agora"></a>
+  <div><a href="{{ base }}app" class="commerce-back">Open app <span aria-hidden="true">↗</span></a><button type="button" class="commerce-account" id="commerce-account">Log in</button></div>
+</header>
+<main id="commerce-main">
+  <nav class="commerce-tabs" aria-label="Explore Debate Agora">{% for slug,label in [('membership','Membership'),('donate','Support'),('spin','A little luck')] %}<a href="{{ base }}{{ slug }}" {% if slug==page %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  <div id="payment-note" class="commerce-note" role="status" hidden></div>
+  <section class="commerce-panel {{ page }}-panel" aria-labelledby="commerce-title">
+  {% if page=='membership' %}
+    <header class="commerce-hero"><h1 id="commerce-title">Membership</h1><p>More room to think.</p></header>
+    <div id="membership-current" hidden class="membership-current"></div>
+    <section id="plan-grid" class="plan-grid" aria-label="Membership plans"><p class="commerce-loading" role="status">Loading memberships…</p></section>
+  {% elif page=='donate' %}
+    <header class="commerce-hero support-hero"><div><h1 id="commerce-title">A little support.</h1><p>Thank you for being part of Debate Agora.</p></div><span id="support-icon" aria-hidden="true"></span></header>
+    <div class="support-body">
+      <form id="donation-form">
+        <div class="donation-presets" role="group" aria-label="Tip amount">{% for amount in [3,5,10,20] %}<button type="button" data-donation="{{ amount }}" aria-pressed="{{ 'true' if amount==5 else 'false' }}">${{ amount }}</button>{% endfor %}</div>
+        <label class="donation-label" for="donation-amount">Your amount</label>
+        <div class="donation-input"><span>CAD</span><input id="donation-amount" name="amount" type="text" inputmode="decimal" value="5.00" maxlength="7" autocomplete="off" required aria-describedby="donation-help"></div>
+        <p id="donation-help" class="commerce-help">CAD $2–$1,000 · One-time payment</p>
+        <button class="commerce-primary" id="donation-submit" type="submit">Tip $5 CAD</button>
+        <p class="commerce-error" role="alert" id="donation-error"></p>
+      </form>
+      <details class="commerce-details support-details"><summary>About your tip</summary><p>Optional support, with no extra replies or subscription. No charitable tax receipt is issued.</p></details>
+    </div>
+  {% else %}
+    <h1 id="commerce-title" class="sr-only">Prize wheel</h1>
+    <div class="spin-layout">
+      <div class="wheel-stage" id="wheel-stage"><div class="wheel-aura" aria-hidden="true"></div><div class="wheel-lights" aria-hidden="true"></div><div class="wheel-pointer" aria-hidden="true"></div><div id="lucky-wheel" class="lucky-wheel" aria-hidden="true"></div><div class="wheel-hub" id="wheel-hub" aria-hidden="true"></div><div class="wheel-confetti" aria-hidden="true"></div></div>
+      <div class="spin-side"><div id="spin-result" class="spin-result" aria-live="polite" aria-atomic="true"></div><button type="button" id="spin-button" class="commerce-primary" disabled>Loading…</button><p id="spin-status" role="status" class="commerce-help"></p></div>
+    </div>
+    <details class="commerce-details giveaway-rules"><summary>Prizes &amp; odds</summary><h2 class="prizes-heading">In the wheel <span>Chance</span></h2><section id="prize-list" class="prize-list" aria-label="Prizes and current odds"></section><p>One free spin per person and verified account, up to 300 entries. No payment is needed. Paying does not change your chances.</p><p>December 4, 2026, 1 pm–midnight, Vancouver time. CAD $20 × 1, six months of Explore × 2, one month of Explore × 10. Reply rewards have no inventory limit.</p><p>Actual odds are listed here; wheel slices do not represent probability. Odds may change with stock or pool adjustments. The cash prize is not guaranteed to be awarded.</p><p>Replies are added automatically. Explore gifts add 250 replies monthly for the awarded term, with no card or automatic charge. Cash winners provide an e-transfer email privately for the organizer to send their prize.</p></details>
+  {% endif %}
+  </section>
+  <p id="commerce-global-error" class="commerce-error" role="alert"></p>
+</main>
+<dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-dialog-title"></dialog><div id="workspace-toast" class="workspace-toast" role="status" hidden></div>
+<script type="module" src="{{ assets }}commerce.js?v=quiet-110"></script>
+</body></html>

@@ -1,0 +1,51 @@
+/* The public example uses the conversation layout, quiet blue pills, and local characters. */
+.sidebar-demo { display: flex; align-items: center; flex-shrink: 0; gap: 10px; min-width: 0; min-height: var(--folder-item-height, 36px); padding: 7px 9px; margin: 12px -8px 0; border-radius: 999px; color: #657187; font-size: 13px; text-decoration: none; transition: background-color .15s, color .15s; }
+.sidebar-demo > .ui-icon { width: 17px; height: 17px; color: #8e9bb0; }
+.sidebar-demo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-demo small { margin-left: auto; color: #8a96aa; font-size: 10px; }
+.sidebar-demo:hover { background: #edf0f7; }
+.sidebar-demo.is-current { color: var(--folder-selected-ink); background: var(--folder-selected-surface); }
+.sidebar-demo.is-current > .ui-icon, .sidebar-demo.is-current small { color: inherit; }
+.demo-intro { padding: 0 0 20px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.demo-caption { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.demo-badge { padding: 3px 9px; color: #326cce; background: #eaf0fc; border-radius: 999px; }
+.demo-intro > p { margin: 12px 0; color: #626d7b; font-size: 14px; line-height: 1.6; }
+.demo-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo-shortcuts button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid #e3e7ed; border-radius: 999px; color: #657187; background: #ffffff80; font: inherit; font-size: 12px; }
+.demo-shortcuts button:hover { color: #326cce; background: #eaf0fc; }
+.demo-shortcuts .ui-icon { width: 14px; height: 14px; }
+.demo-mention { color: #326cce; background: #eaf0fc; padding: 1px 4px; border-radius: 5px; white-space: nowrap; }
+.demo-search { margin: 0 0 12px; max-width: 480px; border: 1px solid #e1e6ef; border-radius: 12px; background: #ffffff85; font-size: 12px; }
+.demo-search summary { display: flex; align-items: center; gap: 7px; padding: 9px 12px; list-style: none; color: #647087; cursor: pointer; }
+.demo-search summary::-webkit-details-marker { display: none; }
+.demo-search summary > .ui-icon { width: 15px; height: 15px; }
+.demo-search summary > .ui-icon:last-child { margin-left: auto; width: 12px; transition: transform .15s; }
+.demo-search[open] summary > .ui-icon:last-child { transform: rotate(180deg); }
+.demo-search summary small { color: #8993a4; font-size: 11px; }
+.demo-search-body { padding: 0 12px 12px; }
+.message-copy .demo-search-body p, .demo-search-body > p { margin: 0 0 8px; font-size: 11px; line-height: 1.5; color: #8993a4; }
+.demo-search-query { display: block; margin-bottom: 10px; color: #58667e; overflow-wrap: anywhere; }
+.demo-search-body a { display: grid; grid-template-columns: minmax(0, 1fr) 15px; gap: 5px 8px; border-top: 1px solid #e8edf4; padding-top: 10px; text-decoration: none; color: #526681; line-height: 1.5; }
+.demo-search-body a strong { font-weight: 500; }
+.demo-search-body a span { grid-column: 1; color: #7b8696; font-size: 12px; }
+.demo-search-body a > .ui-icon { grid-column: 2; grid-row: 1; width: 14px; height: 14px; }
+.demo-outcome { padding: 20px; border: 1px solid #dde5f1; border-radius: 14px; background: #f0f4fb99; margin: 0 0 6px 42px; }
+.demo-outcome h2 { color: #526681; font-size: 13px; font-weight: 500; margin: 0; }
+.demo-outcome > p { color: #303a49; font-size: 15px; line-height: 1.6; margin: 12px 0 8px; }
+.demo-outcome > span { display: block; color: #7b8696; font-size: 13px; line-height: 1.6; }
+.demo-outcome > button { display: inline-flex; align-items: center; gap: 5px; margin: 12px 0 0; padding: 0; color: #326cce; font-size: 13px; }
+.demo-outcome > button .ui-icon { width: 14px; height: 14px; }
+.demo-source-note { margin: -4px 0 16px; font-size: 12px; line-height: 1.6; color: #8791a2; }
+.demo-footer { margin-top: 6px; padding: 12px 0 2px; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+.debate-body[data-demo="true"] .room-card { min-height: 0; }
+[data-demo-message] { scroll-margin-top: 16px; }
+@media(max-width:719px) {
+  .sidebar-demo { min-height: var(--folder-item-height, 32px); }
+  .demo-intro { padding-bottom: 16px; }
+  .demo-caption { font-size: 11px; }
+  .demo-outcome { padding: 16px; margin-left: 0; }
+  .demo-footer { padding: 10px 0 0; }
+  .demo-footer > span { max-width: none; font-size: 11px; }
+  .demo-footer .button { padding: 8px 13px; font-size: 12px; }
+}
+@media(prefers-reduced-motion:reduce) { .demo-search summary > .ui-icon:last-child { transition: none; } }

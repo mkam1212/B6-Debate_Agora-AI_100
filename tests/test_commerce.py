@@ -33,6 +33,7 @@ class CommerceTests(unittest.TestCase):
                 if uid=='admin': db.execute('INSERT INTO account_admins VALUES (?)',(uid,))
                 db.commit()
         self.client=self.login('alice'); self.other=self.login('bob'); self.admin=self.login('admin')
+        self.revision=self.sql('SELECT revision FROM giveaway_events WHERE id=?',(EVENT_ID,))[0][0]
         # An accidental provider call fails the test; every successful call is explicitly mocked.
         self.network=patch('server.gizmoapp_server.commerce.urlopen',side_effect=AssertionError('No real Stripe requests in tests'));self.network.start();self.addCleanup(self.network.stop)
         self.mail=patch('server.gizmoapp_server.commerce_jobs._deliver',side_effect=AssertionError('No real mail in tests'));self.mail.start();self.addCleanup(self.mail.stop)
@@ -53,7 +54,7 @@ class CommerceTests(unittest.TestCase):
     def open_event(self):
         self.sql('UPDATE giveaway_events SET starts_at=?,ends_at=?',(int(time.time())-5,int(time.time())+1000))
 
-    def spin(self,client=None):return self.post('api/giveaway/spin',{'revision':1},client)
+    def spin(self,client=None):return self.post('api/giveaway/spin',{'revision':self.revision},client)
     def balance(self,uid='alice'):return self.sql('SELECT balance FROM account_wallets WHERE user_id=?',(uid,))[0][0]
 
     def subscription(self):
@@ -342,10 +343,10 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(self.spin().status_code,409)
         self.sql('UPDATE giveaway_events SET starts_at=?,ends_at=?',(now,now))
         self.assertEqual(self.spin().status_code,409)
-        self.open_event();self.sql('UPDATE giveaway_events SET revision=2')
+        self.open_event();self.sql('UPDATE giveaway_events SET revision=?',(self.revision+1,))
         self.assertEqual(self.spin().status_code,409)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM giveaway_entries'),[(0,)])
-        self.sql('UPDATE giveaway_events SET revision=1,max_entries=1')
+        self.sql('UPDATE giveaway_events SET revision=?,max_entries=1',(self.revision,))
         with patch('server.gizmoapp_server.giveaway.secrets.randbelow',return_value=0):self.assertEqual(self.spin().status_code,200)
         self.assertEqual(self.spin(self.other).status_code,409)
 
@@ -356,6 +357,34 @@ class CommerceTests(unittest.TestCase):
         self.sql('UPDATE giveaway_events SET ends_at=1')
         self.assertEqual(self.spin().json,first.json);self.assertEqual(self.balance(),80)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM giveaway_entries'),[(1,)])
+
+    def test_small_reply_prize_replaces_candy_and_is_credited_once(self):
+        self.open_event()
+        prizes=self.client.get('/agora/api/giveaway').json['prizes']
+        self.assertNotIn('candy',[p['id'] for p in prizes])
+        small=next(p for p in prizes if p['id']=='ten')
+        self.assertEqual((small['label'],small['kind'],small['remaining'],small['probability']),('10 AI replies','credits',None,35))
+        with patch('server.gizmoapp_server.giveaway.secrets.randbelow',side_effect=[99,70]):
+            first=self.spin()
+        self.assertEqual(first.status_code,200,first.text)
+        self.assertEqual(first.json['result']['prize'],'ten')
+        self.assertIsNone(first.json['result']['claimCode'])
+        self.assertEqual(self.spin().json,first.json)
+        self.assertEqual(self.balance(),60)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM billing_mail'),[(1,)])
+        self.assertEqual(self.client.get('/agora/api/account/usage').json['usage']['remaining'],60)
+
+    def test_retired_prize_is_readable_and_fulfillable_but_cannot_be_reactivated(self):
+        self.sql('INSERT INTO giveaway_entries(id,event_id,user_id,prize_id,claim_code,created_at) VALUES (?,?,?,?,?,?)',('old-claim',EVENT_ID,'alice','candy','DA-OLD',100))
+        saved=self.client.get('/agora/api/giveaway').json['result']
+        self.assertEqual((saved['kind'],saved['label'],saved['claimCode']),('candy','Something sweet','DA-OLD'))
+        self.assertEqual(self.spin().json['result'],saved)
+        data={'action':'fulfill','entry':'old-claim','reason':'Historical claim collected','operation':secrets.token_hex(16)}
+        self.assertEqual(self.post('admin/guolinn/commerce',data,self.admin).status_code,200)
+        self.assertTrue(self.client.get('/agora/api/giveaway').json['result']['fulfilled'])
+        body=self.settings();body['prizes'].append({'id':'candy','weight':350,'stock':100})
+        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,400)
+        self.assertEqual(self.balance(),50)
 
     def test_concurrent_draws_never_duplicate_entry_or_cash_inventory(self):
         self.open_event()
@@ -391,7 +420,7 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(self.sql('SELECT months,granted_months FROM promotional_memberships'),[(6,1)])
 
     def settings(self):
-        return {'action':'settings','revision':1,'thanksPercent':20,'maxEntries':300,'enabled':True,'reason':'Fictional adjustment','operation':secrets.token_hex(16),'prizes':[{'id':row[0],'weight':row[1],'stock':row[2]} for row in self.sql('SELECT id,weight,stock FROM giveaway_prizes')]}
+        return {'action':'settings','revision':self.revision,'thanksPercent':20,'maxEntries':300,'enabled':True,'reason':'Fictional adjustment','operation':secrets.token_hex(16),'prizes':[{'id':row[0],'weight':row[1],'stock':row[2]} for row in self.sql('SELECT id,weight,stock FROM giveaway_prizes WHERE retired=0')]}
 
     def test_admin_permissions_stock_rules_and_audit(self):
         for path in ('/agora/admin','/agora/admin/commerce','/agora/admin/guolinn/commerce'):

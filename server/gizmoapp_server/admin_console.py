@@ -7,7 +7,7 @@ import secrets
 import time
 from datetime import datetime, UTC
 
-from flask import abort, jsonify, redirect, render_template, request, send_file, session
+from flask import abort, current_app, jsonify, redirect, render_template, request, send_file, session
 
 from .account_api import AccountError, _name, _avatar_color, current_user, is_credit_reviewer
 from .account_usage import ensure_wallet, finish_reply
@@ -15,6 +15,7 @@ from .config import scoped_path
 from .db import WRITE_LOCK, get_db
 from .debate_sessions import fetch_session
 from .views import _public_prefix
+from .site_traffic import traffic_summary
 
 PAGE_SIZE = 50
 
@@ -221,6 +222,9 @@ def register_admin_routes(app):
         offset, query = _offset(), request.args.get('q', '').strip()[:200]
         args = {'signed_in': True, 'base': base, 'assets': assets, 'app_base': scoped_path(_public_prefix(), 'app'), 'api': scoped_path(_public_prefix(), 'api/account/'), 'view': view, 'query': query, 'offset': offset, 'csrf': session['csrf'], 'operation': lambda: secrets.token_hex(16), 'person': None, 'conversation': None}
         db = get_db()
+        args['traffic'] = traffic_summary(db)
+        origin = current_app.config.get('PUBLIC_APP_URL','').rstrip('/') or request.host_url.rstrip('/')
+        args['qr_link'] = origin + scoped_path(_public_prefix()) + '?source=qr'
         args['stats'] = dict(db.execute('SELECT (SELECT COUNT(*) FROM account_users) AS users, (SELECT COUNT(*) FROM account_users WHERE suspended=1) AS suspended, (SELECT COUNT(*) FROM debate_sessions) AS conversations, (SELECT COALESCE(SUM(spent),0) FROM account_wallets) AS replies, (SELECT COALESCE(SUM(balance),0) FROM account_wallets) AS balance, (SELECT COUNT(*) FROM account_credit_requests WHERE state=\'pending\') AS pending').fetchone())
         if request.args.get('user'):
             person = args['person'] = _user(request.args['user'])
@@ -253,6 +257,11 @@ def register_admin_routes(app):
             else:
                 args['rows'] = _rows('SELECT id,action,target_id,detail_json,created_at FROM admin_audit ORDER BY id DESC LIMIT 51 OFFSET ?', (offset,))
         return render_template('admin_console.html', **args)
+
+    @app.get(route + '/traffic')
+    def admin_traffic():
+        _require_admin()
+        return jsonify(traffic_summary(get_db()))
 
     @app.post(route + '/actions')
     def admin_action():

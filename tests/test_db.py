@@ -16,6 +16,28 @@ from server.gizmoapp_server.db import (
 
 
 class DatabaseHardeningTests(unittest.TestCase):
+    def test_reply_prize_migration_preserves_awarded_prizes_and_operator_settings(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path=Path(temp_dir)/'prizes.sqlite3'
+            with sqlite3.connect(db_path) as db:
+                db.execute('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)')
+                for version in range(1,23):
+                    db.executescript(SCHEMA_MIGRATIONS[version])
+                    db.execute('INSERT INTO schema_migrations VALUES (?)',(version,))
+                db.execute("INSERT INTO account_users(id,name,email,password_hash,created_at) VALUES ('winner','Fictional','winner@example.com','unused',100)")
+                db.execute("UPDATE giveaway_prizes SET weight=200,claimed=1 WHERE id='candy'")
+                db.execute('UPDATE giveaway_events SET revision=8,thanks_percent=20,max_entries=200')
+                db.execute("INSERT INTO giveaway_entries(id,event_id,user_id,prize_id,claim_code,created_at) VALUES ('past','launch-2026-12-04','winner','candy','DA-OLD',100)")
+            initialize_database({'DB_PATH':db_path})
+            initialize_database({'DB_PATH':db_path})
+            with sqlite3.connect(db_path) as db:
+                self.assertEqual(db.execute("SELECT label,kind,claimed,retired,weight FROM giveaway_prizes WHERE id='candy'").fetchone(),('Something sweet','candy',1,1,0))
+                self.assertEqual(db.execute("SELECT kind,value,weight,stock,claimed FROM giveaway_prizes WHERE id='ten'").fetchone(),('credits',10,200,None,0))
+                self.assertEqual(db.execute('SELECT prize_id,claim_code FROM giveaway_entries').fetchone(),('candy','DA-OLD'))
+                self.assertEqual(db.execute('SELECT revision,thanks_percent,max_entries FROM giveaway_events').fetchone(),(9,20,200))
+                self.assertEqual(db.execute("SELECT stock FROM giveaway_prizes WHERE id='cash'").fetchone(),(1,))
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM billing_mail').fetchone(),(0,))
+
     def test_avatar_color_migration_preserves_existing_accounts(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "accounts.sqlite3"

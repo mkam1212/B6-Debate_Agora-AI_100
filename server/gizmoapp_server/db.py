@@ -394,8 +394,11 @@ CREATE TABLE model_usage (
 CREATE INDEX model_usage_user ON model_usage(user_id,created_at);
 CREATE INDEX model_usage_payer ON model_usage(payer_id,created_at);
 """
-from .commerce_schema import SCHEMA as COMMERCE_SCHEMA
+from .commerce_schema import SCHEMA as COMMERCE_SCHEMA, REPLY_PRIZE_SCHEMA
 SCHEMA_MIGRATIONS[22] = COMMERCE_SCHEMA
+SCHEMA_MIGRATIONS[23] = REPLY_PRIZE_SCHEMA
+from .site_traffic_schema import SCHEMA as SITE_TRAFFIC_SCHEMA
+SCHEMA_MIGRATIONS[24] = SITE_TRAFFIC_SCHEMA
 LATEST_SCHEMA_VERSION = max(SCHEMA_MIGRATIONS)
 BUSY_TIMEOUT_MS = 10_000
 WRITE_RETRY_DELAYS = (0.05, 0.15, 0.35)

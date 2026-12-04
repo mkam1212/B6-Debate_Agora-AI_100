@@ -7,6 +7,7 @@ import { AGENT_TEMPLATES, createAgentTemplateDraft, editedVoice } from "./agent-
 import { createFolders, captureFolderPanels, animateFolderPanels } from "./folders.js?v=multiplayer-92";
 
 import { createSharing } from "./sharing.js?v=share-102";
+import { renderDemoSidebar } from "./demo-view.js?v=demo-107";
 
 const HISTORY_KEY = "agora-session-history-v1";
 const PROFILE_KEY = "agora-local-profile-v1";
@@ -227,6 +228,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
     const markup = `<div class="drawer-heading sidebar-heading"><a class="brand" href="${esc(basePath)}" data-workspace="home" aria-label="Debate Agora home"><img src="${esc(LOGO_URL)}" alt="Debate Agora" width="2172" height="724"></a><button class="icon-button drawer-close" data-workspace="close-drawers" aria-label="Close sidebar">${icon("close")}</button></div>
       <button class="new-debate" data-workspace="new">${icon("plus")}New debate</button>
       ${signedIn ? `<nav class="primary-nav" aria-label="Workspace"><button data-workspace="search">${icon("search")}<span>Search</span><kbd>⌘ K</kbd></button></nav>` : ""}
+      ${renderDemoSidebar(appPath, state.demo)}
       ${signedIn ? `${folders.render()}<div class="sidebar-account"><div class="sidebar-benefits">
         <button data-account="usage" aria-label="Usage: ${usage ? `${usage.remaining} AI replies left` : "loading"}">${icon("usage")}<span>Usage</span><small>${usage ? `${usage.remaining} left` : "…"}</small></button>
         <button data-account="invite">${icon("users")}<span>Invite friends</span></button>
@@ -346,7 +348,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
   }
   function showSources() {
     const items = sources();
-    open("Sources", items.length ? `<div class="web-source-list">${items.map(item => {
+    open("Sources", items.length ? `${getState().demo ? '<p class="demo-source-note">Real reference pages selected for this prewritten demo.</p>' : ''}<div class="web-source-list">${items.map(item => {
       const title = item.title || item.domain;
       const authors = [...item.authors].map(name => agentName({ name })).join(", ");
       return `<a class="web-source" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}">${icon(item.format ? "document" : "globe", "source-type-icon")}<div class="web-source-copy"><strong>${esc(title)}</strong><span class="source-meta"><span class="source-domain" title="${esc(item.domain)}">${esc(item.domain)}${item.format ? ` · ${esc(item.format)}` : ""}</span><span class="source-meta-separator" aria-hidden="true">·</span><span class="source-authors" title="${esc(authors)}">${esc(authors)}</span></span></div>${icon("external", "source-open-icon")}</a>`;

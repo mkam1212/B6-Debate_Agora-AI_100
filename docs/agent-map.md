@@ -7,6 +7,7 @@
 - `invitation_limits.py`: five lifetime referral recipients across email and links.
 - `admin_console.py`, `templates/admin_console.html`, `static/app/admin/`:
   audited administration. `model_usage.py` records provider token counts.
+- `site_traffic.py`: website/QR metrics; `docs/site-traffic.md`.
 - `commerce.py`, `giveaway.py`, `commerce_jobs.py`: payments, prizes and emails;
   see `docs/commerce.md`.
 - `debate_api.py`, `debate_chat.py`, `debate_rounds.py`: streamed replies,

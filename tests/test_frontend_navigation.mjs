@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createAppNavigation, createViewPositions } from '../server/gizmoapp_server/static/app/text/navigation.js';
 import { captureFolderPanels, animateFolderPanels } from '../server/gizmoapp_server/static/app/text/folders.js';
+import { renderDemoSidebar } from '../server/gizmoapp_server/static/app/text/demo-view.js';
 
 const deferred = () => {
   let resolve;
@@ -167,7 +168,7 @@ test('rendering another conversation and returning restores its reading position
     querySelector: selector => selector === '.message-list' ? list : selector === '.role-list' ? roles : null,
     querySelectorAll: () => [],
     set innerHTML(_) {
-      list = { scrollTop: 0, scrollHeight: 2500, clientHeight: 500 };
+      list = { scrollTop: 0, scrollHeight: 2500, clientHeight: 500, querySelectorAll: () => [] };
       roles = { scrollTop: 0, scrollLeft: 0, children: [], querySelector: () => null };
     },
   };
@@ -192,6 +193,12 @@ test('rendering another conversation and returning restores its reading position
   assert.equal(list.scrollTop, 240); // A reply/update must not interrupt reading older messages.
   list.scrollTop = 2000; context.render();
   assert.equal(list.scrollTop, 2500); // Reading at the bottom follows new messages.
+  state.demo = true; state.sessionId = 'demo'; context.render();
+  assert.equal(list.scrollTop, 0); // A finished example starts at the beginning.
+  list.scrollTop = 420; context.rememberViewPosition();
+  state.demo = false; state.sessionId = 'first'; context.render();
+  state.demo = true; state.sessionId = 'demo'; context.render();
+  assert.equal(list.scrollTop, 420); // Returning to the example preserves its reading position too.
 });
 
 test('reply updates leave an unchanged sidebar DOM intact; a changed selection retains sidebar scroll', () => {
@@ -204,7 +211,7 @@ test('reply updates leave an unchanged sidebar DOM intact; a changed selection r
     currentProfile: () => user, account: { user: () => user, usage: () => ({ remaining: 50 }) },
     historyUserId: 'owner', historyTask: null, folders: { render: () => state.sessionId },
     captureFolderPanels, animateFolderPanels, window: { matchMedia: () => ({ matches: false }) },
-    esc: String, icon: () => '', avatar: () => '', basePath: '/', LOGO_URL: '/logo.png' };
+    esc: String, icon: () => '', avatar: () => '', renderDemoSidebar, appPath: '/app', basePath: '/', LOGO_URL: '/logo.png' };
   vm.createContext(context);
   vm.runInContext(workspaceSource.slice(workspaceSource.indexOf('  function renderSidebar()'), workspaceSource.indexOf('  function open(')), context);
   context.renderSidebar();

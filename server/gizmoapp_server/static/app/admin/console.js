@@ -49,3 +49,33 @@ document.querySelector('#confirm-form')?.addEventListener('submit', async event 
   } catch (failure) { dialog.querySelector('.feedback').textContent = failure.message; }
   finally { buttons.forEach(button => {button.disabled = false;}); }
 });
+
+const trafficPanel = document.querySelector('[data-traffic-api]');
+let trafficLoading = false;
+async function refreshTraffic() {
+  if (!trafficPanel || document.hidden || trafficLoading) return;
+  trafficLoading = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(trafficPanel.dataset.trafficApi, {cache:'no-store',signal:controller.signal});
+    const data = await jsonResponse(response);
+    for (const node of document.querySelectorAll('[data-traffic]')) {
+      const [key, period] = node.dataset.traffic.split('.');
+      const value = data[key]?.[period];
+      if (Number.isInteger(value) && value >= 0) node.textContent = value.toLocaleString('en-CA');
+    }
+    document.querySelector('#traffic-refresh').textContent = 'Updated just now';
+  } catch {
+    document.querySelector('#traffic-refresh').textContent = 'Update unavailable · Showing last counts';
+  } finally { clearTimeout(timeout); trafficLoading = false; }
+}
+if (trafficPanel) {
+  const trafficTimer = setInterval(refreshTraffic,30000);
+  document.addEventListener('visibilitychange',refreshTraffic);
+  window.addEventListener('pagehide',()=>{clearInterval(trafficTimer);document.removeEventListener('visibilitychange',refreshTraffic);},{once:true});
+}
+document.querySelector('#copy-traffic-qr')?.addEventListener('click',async event=>{
+  try { await navigator.clipboard.writeText(document.querySelector('#traffic-qr').value); event.target.textContent='Copied'; }
+  catch { document.querySelector('#traffic-qr').select(); event.target.textContent='Select & copy'; }
+});

@@ -63,3 +63,13 @@ INSERT INTO giveaway_prizes(id,event_id,label,kind,value,weight,stock,position) 
 ('thirty','launch-2026-12-04','30 AI replies','credits',30,330,NULL,5);
 ALTER TABLE billing_mail ADD COLUMN payload_json TEXT;
 """
+
+# Preserve old candy claims and frozen emails; only future spins use the replacement.
+REPLY_PRIZE_SCHEMA = """
+ALTER TABLE giveaway_prizes ADD COLUMN retired INTEGER NOT NULL DEFAULT 0 CHECK (retired IN (0,1));
+INSERT INTO giveaway_prizes(id,event_id,label,kind,value,weight,stock,position)
+SELECT 'ten',event_id,'10 AI replies','credits',10,weight,NULL,position
+FROM giveaway_prizes WHERE id='candy';
+UPDATE giveaway_prizes SET retired=1,weight=0 WHERE id='candy';
+UPDATE giveaway_events SET revision=revision+1 WHERE id='launch-2026-12-04';
+"""

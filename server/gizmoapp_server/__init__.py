@@ -84,4 +84,6 @@ def create_app(test_config: dict | None = None, shell_variant: str | None = None
     register_commerce_routes(app)
     register_giveaway_routes(app)
     register_page_routes(app)
+    from .site_traffic import register_traffic
+    register_traffic(app)
     return app

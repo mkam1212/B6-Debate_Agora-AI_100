@@ -4259,7 +4259,7 @@ class DebateFrontendWiringTests(unittest.TestCase):
             render,
         )
         self.assertIn("messageList.scrollTop = follow ? messageList.scrollHeight", render)
-        self.assertIn("savedPosition?.followLatest !== false : shouldFollowLatest", render)
+        self.assertIn("savedPosition ? savedPosition.followLatest : !state.demo", render)
         self.assertIn("const preserveChatInputFocus = document.activeElement === previousChatInput;", render)
         self.assertIn("chatInput.focus({ preventScroll: true });", render)
         self.assertIn("chatInput.setSelectionRange(", render)

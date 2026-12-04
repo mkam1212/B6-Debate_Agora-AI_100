@@ -80,12 +80,33 @@ class AdminConsoleTests(unittest.TestCase):
             self.assertIn('no-store',response.headers['Cache-Control'])
             self.assertEqual(response.headers['X-Frame-Options'],'DENY')
             self.assertNotIn('<script>private question</script>',response.text)
+
         result = self.client.get('/agora/admin/guolinn/export/user/member')
         self.assertEqual(result.status_code,200)
         for text in ['password_hash','token_hash','invite_code','payload_json', self.password_hash]:
             self.assertNotIn(text,result.text)
         self.assertEqual(result.json['conversations'][0]['messages'][0]['body'],'My private message')
         self.assertIn('attachment',result.headers['Content-Disposition'])
+
+    def test_live_traffic_counts_require_exact_administrator(self):
+        endpoint='/agora/admin/guolinn/traffic'
+        anonymous=self.app.test_client()
+        self.assertEqual(anonymous.get(endpoint).status_code,404)
+        self.assertEqual(anonymous.get(endpoint,headers={'Authorization':'Bearer school-fixture'}).status_code,404)
+        self.assertEqual(self.login(self.member).get(endpoint).status_code,404)
+        self.sql('INSERT INTO account_admins VALUES (?)',(self.member,))
+        self.assertEqual(self.login(self.member).get(endpoint).status_code,404)
+        anonymous.get('/agora/?source=qr',headers={'User-Agent':'Mozilla/5.0 FictionalBrowser'})
+        response=self.client.get(endpoint)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json['registered']['total'],3)
+        self.assertEqual(response.json['devices']['total'],1)
+        self.assertEqual(response.json['qr']['total'],1)
+        self.assertIn('no-store',response.headers['Cache-Control'])
+        self.assertEqual(response.headers['X-Frame-Options'],'DENY')
+        self.assertNotIn('email',response.text)
+        page=self.client.get('/agora/admin/guolinn')
+        self.assertIn('https://agora.example.com/agora/?source=qr',page.text)
 
     def test_csrf_self_lockout_and_invalid_actions_are_rejected(self):
         self.assertEqual(self.action('credits','member',csrf='',amount='100').status_code,403)

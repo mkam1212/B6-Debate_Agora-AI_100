@@ -18,7 +18,7 @@ the public page and Stripe checkout describe the payment as support/a tip.
 Free giveaway runs December 4, 2026 13:00 through December 5 00:00 in
 America/Vancouver. Initial 300 verified accounts, one committed draw each.
 Initial odds: cash CAD $20 (1 stock, 0.5%), six months Explore (2, 1.5%), one
-month Explore (10, 5%), candy (100, 35%), 100 replies (15%), 30 replies (33%),
+month Explore (10, 5%), 10 replies (35%), 100 replies (15%), 30 replies (33%),
 no prize (10%). Cash may remain unawarded. After a limited prize sells out,
 remaining prize weights are rescaled; the configured no-prize rate is retained.
 Admin can adjust weights, finite stock, entry limit and pause the event, with
@@ -32,7 +32,10 @@ prevent a draw using a stale, administrator-edited prize pool. Calendar-month
 Explore gifts grant 250 each month for the awarded term (no card or renewal).
 The maintenance job catches up missed grants; existing account usage/reserve
 calls do so too. Cash email is private to the winner and designated admin.
-Cash payout and candy delivery are manual; marking delivered never moves money.
+Cash payout is manual; marking delivered never moves money. Migration 23 retires
+the former candy prize and copies its current weight into the 10-reply prize.
+Existing candy winners retain their original claim and manual collection path.
+No old winner is redrawn or credited again. The event revision advances once.
 
 ## Stripe connection (separate activation)
 
@@ -168,7 +171,7 @@ replies and exactly one pending confirmation was queued; no real mail was sent.
 
 ## Maintenance and deployment
 
-Back up the live database before applying additive migration 22. Install the
+Back up the live database before applying migrations 22–23. Install the
 `deploy/debate-agora-commerce.service` and `.timer` files under systemd; the job
 runs once per minute, grants due gifts and retries durable confirmation emails
 using the existing protected Resend configuration. A frozen email payload and
@@ -180,3 +183,12 @@ Restarting the server never resets entries, stock, gifts or payment grants.
 For rollback stop the maintenance timer before restoring the previous code.
 Do not restore an old database after accepting payments or spins without first
 reconciling new grants and claims.
+
+## Website presentation
+
+Membership uses three independent cards; Support retains the Invite surface.
+The wheel renders the active server prize list, with odds in an initially closed
+details section. Equal-size slices are decorative, not probability indicators.
+`commerce-wheel.js` animates only after a committed server result, lands on that
+exact slice, and restores it on reload without replaying a celebration. Reduced
+motion and hidden tabs complete directly; no near-miss or client-side draw logic.
