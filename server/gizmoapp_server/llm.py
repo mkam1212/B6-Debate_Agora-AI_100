@@ -259,13 +259,22 @@ def chat(
     on_completion: CompletionObserver | None = None,
     response_format: dict[str, Any] | None = None,
     model: str | None = None,
+    timeout_seconds: float | None = None,
 ) -> str:
     """Send validated messages and return the assistant's text response."""
     validated_messages = _validate_messages(messages)
     validated_max_tokens = _validate_max_tokens(max_tokens)
+    if timeout_seconds is not None and (isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not 0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
+        raise CourseLLMError(f'Request timeout must be between 0 and {MAX_TIMEOUT_SECONDS:g} seconds.')
     request_metadata: dict[str, str] = {}
     try:
         client = _get_client()
+        if timeout_seconds is not None:
+            # One bounded review request is preferable to discarding it at 30s
+            # and silently spending another 30s generating the same assessment.
+            client = client.with_options(timeout=timeout_seconds, max_retries=0)
         response, request_metadata = _create_completion(
             client,
             model=model or model_name(),

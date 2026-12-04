@@ -217,7 +217,7 @@ def register_admin_routes(app):
             return render_template('admin_console.html', signed_in=False, base=base, assets=assets, app_base=scoped_path(_public_prefix(), 'app'), api=scoped_path(_public_prefix(), 'api/account/')), 401
         session.setdefault('csrf', secrets.token_urlsafe(32))
         view = request.args.get('view', 'users')
-        if view not in {'users', 'conversations', 'requests', 'usage', 'audit'}:
+        if view not in {'users', 'conversations', 'requests', 'surveys', 'usage', 'audit'}:
             abort(404)
         offset, query = _offset(), request.args.get('q', '').strip()[:200]
         args = {'signed_in': True, 'base': base, 'assets': assets, 'app_base': scoped_path(_public_prefix(), 'app'), 'api': scoped_path(_public_prefix(), 'api/account/'), 'view': view, 'query': query, 'offset': offset, 'csrf': session['csrf'], 'operation': lambda: secrets.token_hex(16), 'person': None, 'conversation': None}
@@ -251,6 +251,8 @@ def register_admin_routes(app):
                 args['rows'] = _rows('SELECT s.id,s.question,s.title,s.created_at,s.admin_blocked,s.archived,u.name,u.id AS user_id FROM debate_sessions s LEFT JOIN account_users u ON u.id=s.owner_id WHERE s.question LIKE ? OR s.title LIKE ? OR s.messages_json LIKE ? ORDER BY s.created_at DESC,s.id LIMIT 51 OFFSET ?', (pattern, pattern, pattern, offset))
             elif view == 'requests':
                 args['rows'] = _rows("SELECT r.*,u.name,u.email,w.balance FROM account_credit_requests r JOIN account_users u ON u.id=r.user_id LEFT JOIN account_wallets w ON w.user_id=u.id ORDER BY CASE r.state WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 51 OFFSET ?", (offset,))
+            elif view == 'surveys':
+                args['rows'] = _rows('SELECT s.*,u.name,u.email FROM first_conversation_surveys s JOIN account_users u ON u.id=s.user_id WHERE s.submitted_at IS NOT NULL ORDER BY s.submitted_at DESC,s.user_id LIMIT 51 OFFSET ?', (offset,))
             elif view == 'usage':
                 args['rows'] = _rows('SELECT m.*,u.name,p.name AS payer_name FROM model_usage m LEFT JOIN account_users u ON u.id=m.user_id LEFT JOIN account_users p ON p.id=m.payer_id ORDER BY m.id DESC LIMIT 51 OFFSET ?', (offset,))
                 args['totals'] = dict(db.execute('SELECT COUNT(*) AS calls,COALESCE(SUM(input_tokens),0) AS input,COALESCE(SUM(output_tokens),0) AS output,SUM(input_tokens IS NULL OR output_tokens IS NULL) AS unknown FROM model_usage').fetchone())

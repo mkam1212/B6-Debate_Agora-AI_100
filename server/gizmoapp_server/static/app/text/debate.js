@@ -1422,7 +1422,9 @@ async function requestRoleReply(roleId, initial = false, clearDraft = false) {
     if (!roleReplyIsCurrent(requestId, sessionId, roleEditVersion)) return false;
     if (settled) {
       state.streamingReply = null; state.replyError = false; state.replyMessage = '';
-      void workspace.refreshUsage(); render(); return false;
+      void workspace.refreshUsage(); render();
+      if (['converged', 'stalled'].includes(state.discussion?.state)) window.dispatchEvent(new Event('agora-survey-check'));
+      return false;
     }
     if (!streamComplete || !streamedSpeakerId || waitingForUser === null || !state.streamingReply?.body.trim()) {
       throw new Error("The server returned an invalid participant reply.");
@@ -2670,3 +2672,5 @@ window.setInterval(async () => {
     if (error.status === 404) { state.restoreFailed = true; state.restoreMessage = "This viewing link is no longer available."; render(); }
   } finally { viewerPollBusy = false; }
 }, 5000);
+
+window.addEventListener('agora-survey-reward', () => { void workspace.refreshUsage(); });

@@ -119,6 +119,21 @@ class DirectorValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'repeated contribution'):
             director.validate_decision(json.dumps(value),self.saved,prior)
 
+    def test_position_schema_only_allows_new_speech_to_update_a_recorded_stance(self):
+        from server.gizmoapp_server.debate_chat import _saved_discussion_turns
+        payload={'participants':self.saved['participants'],'conversation':_saved_discussion_turns(self.saved),
+                 'previousState':{'positions':{p['speakerId']:p for p in self.positions}},
+                 'allowedModes':['debate'],'allowedActions':['speak']}
+        schema=director.decision_format(payload)['json_schema']['schema']
+        self.assertEqual(schema['properties']['positions']['maxItems'],0)
+        self.saved['messages'].append({'id':'m4','kind':'participant','roleId':'a','body':'Now the gap is covered, I would book.'})
+        payload['conversation']=_saved_discussion_turns(self.saved)
+        schema=director.decision_format(payload)['json_schema']['schema']
+        variants=schema['properties']['positions']['items']['anyOf']
+        self.assertEqual(len(variants),1)
+        self.assertEqual(variants[0]['properties']['speakerId']['enum'],['a'])
+        self.assertEqual(variants[0]['properties']['messageId']['enum'],['saved-message:m4'])
+
     def test_no_consensus_with_open_issues_or_without_any_discussion(self):
         value=conclusion(); value['issues']=speaking()['issues']
         self.assertEqual(director.validate_decision(json.dumps(value),self.saved,{})['outcome'],'stalled')
@@ -184,7 +199,11 @@ class DirectorHttpTests(unittest.TestCase):
         self.assertEqual(self.latest()['messages'][-1]['id'],events[-1]['message']['id'])
 
     def test_natural_completion_refunds_last_hold_caches_summary_and_survives_reload(self):
-        self.answer(); response=self.settle()
+        self.assertFalse(self.client.get("/api/account/first-survey").json["eligible"])
+        self.answer()
+        self.assertFalse(self.client.get("/api/account/first-survey").json["eligible"])
+        response=self.settle()
+        self.assertTrue(self.client.get("/api/account/first-survey").json["eligible"])
         event=json.loads(response.text.split('data: ')[1])
         self.assertEqual(event['type'],'settled')
         self.assertEqual(event['discussion']['state'],'converged')

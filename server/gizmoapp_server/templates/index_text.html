@@ -9,7 +9,7 @@
     <base href="{{ base_href }}">
     <link rel="icon" href="{{ icon_url }}" sizes="192x192">
     <!-- Fetch the full startup module graph together, before import parsing creates a waterfall. -->
-    <link rel="modulepreload" href="{{ shared_asset_base }}text/debate.js?v=perspectives-112">
+    <link rel="modulepreload" href="{{ shared_asset_base }}text/debate.js?v=survey-113">
     <link rel="modulepreload" href="{{ shared_asset_base }}text/agent-avatars.js?v=startup-111">
     <link rel="modulepreload" href="{{ shared_asset_base }}text/start-flow.js?v=startup-111">
     <link rel="modulepreload" href="{{ shared_asset_base }}api.js?v=startup-111">
@@ -39,6 +39,7 @@
     <link rel="stylesheet" href="{{ asset_base }}collaboration.css?v=share-102">
     <link rel="stylesheet" href="{{ asset_base }}agent-avatars.css?v=characters-104">
     <link rel="stylesheet" href="{{ asset_base }}demo.css?v=demo-agents-110">
+    <link rel="stylesheet" href="{{ asset_base }}first-survey.css?v=survey-113">
   </head>
   <body class="shell-body debate-body">
     <a class="skip-link" href="{{ current_page }}#app-view">Skip to main content</a>
@@ -57,6 +58,7 @@
 
     <script id="gizmoapp-config" type="application/json">{{ client_config | tojson }}</script>
     <script src="{{ shared_asset_base }}boot.js"></script>
-    <script type="module" src="{{ asset_base }}debate.js?v=perspectives-112"></script>
+    <script type="module" src="{{ asset_base }}debate.js?v=survey-113"></script>
+    <script defer src="{{ asset_base }}first-survey.js?v=survey-113"></script>
   </body>
 </html>

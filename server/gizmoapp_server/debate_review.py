@@ -5,7 +5,7 @@ import json
 import re
 
 from flask import current_app
-from . import llm
+from . import llm, debate_coverage
 from .debate_language import DEFAULT_LANGUAGE_INSTRUCTION
 from .debate_sessions import _dump
 
@@ -33,6 +33,11 @@ SYSTEM = (
     'Do not invent remote edge cases, evidence-collection projects or new requirements to prolong the exchange. '
     'A renamed or differently addressed version of the same point is still repetition. Uncertainty about an exact '
     'number does not justify endlessly repeating that the number is uncertain. New user facts can reopen a real issue. '
+    'Use previousRequest to notice whether your last requested contribution has already been delivered. Do not '
+    'ask for the same check again just because it revealed a limitation. retrievedSources contains URLs, titles '
+    'and cited spans of adviser speech, not independently retrieved page text. Repeatedly requesting primary-page '
+    'text cannot change that evidence format. After an attempted verification, preserve any unverified fact as a '
+    'limit and evaluate what follows conditionally; do not spend another turn repeating the same search or caveat. '
     'Only user messages establish their facts and decisions. Agent claims, guesses and examples are not verified facts. '
     'Preserve assumptions and their limits. Say what argument held up and why without awarding an objective winner '
     'by headcount, rhetorical confidence or invented concessions. Do not strengthen an opponent’s claim: asking for '
@@ -47,7 +52,7 @@ SYSTEM = (
     'or next-step checklist. For a simple task already answered, one brief sentence is enough. Public finding text '
     'must NEVER include source IDs, routing metadata, citation markers or internal field names. Evidence stays private. '
     'For a live checkpoint summary, describe what is and is not established without declaring the conversation over. '
-    'Return exactly action, reason, checks, examination, focus, outcome, findings. When requiresExamination is true, '
+    'Return exactly action, reason, checks, examination, coverage, focus, outcome, findings. When requiresExamination is true, '
     'concluding needs examination: {test:{sourceId,quote},response:{sourceId,quote}}. Quote a consequential '
     'challenge, counterexample or test actually voiced by an adviser, and a later substantive response by another '
     'adviser. Parallel recommendations and polite agreement do not qualify. The response need not target the '
@@ -55,14 +60,16 @@ SYSTEM = (
     'test or response. examination may be null for continue, direct tasks, follow-ups or checkpoint summaries. '
     'checks has one entry per objection candidate: '
     '{sourceId,status,reason,evidence}, where status is open, answered, withdrawn or not_material and evidence is '
-    'a list of {sourceId,quote}. Keep quotes short and exact. You may conclude only if no material objection is '
+    'a list of {sourceId,quote}. Keep check reasons to one short sentence and quotes to the essential clause '
+    '(usually under 20 words), not whole replies. You may conclude only if no material objection is '
     'still open, unless checkpointSummaryOnly is true (then describe that open issue rather than settling it). '
     'action is continue or conclude. For continue, '
     'focus is {speakerId,targetMessageId,contribution}, with contribution at most 360 characters: one brief task, '
     'not a rationale or sample speech. reason is at most 800 characters; check reasons at most 600. '
     'For continue, outcome is empty and findings is []. For conclude, focus is '
     'null and outcome is converged (a supported recommendation) or stalled (a material difference remains). '
-    'Do not label an agreed conditional recommendation stalled merely because its future success is unproven.'
+    'Do not label an agreed conditional recommendation stalled merely because its future success is unproven. '
+    + debate_coverage.GUIDANCE
 )
 
 
@@ -93,11 +100,12 @@ def _evidence(items, sources):
     return seen
 
 
-def validate(raw, conversation, participants, *, summary_only=False, objections=(), requires_examination=False):
+def validate(raw, conversation, participants, *, summary_only=False, objections=(), requires_examination=False,
+             previous_coverage=()):
     if not isinstance(raw, str) or len(raw) > 20000:
         raise ValueError('invalid review size')
     value = json.loads(raw)
-    if not isinstance(value, dict) or set(value) != {'action','reason','checks','examination','focus','outcome','findings'}:
+    if not isinstance(value, dict) or set(value) != {'action','reason','checks','examination','coverage','focus','outcome','findings'}:
         raise ValueError('invalid review fields')
     sources = {m['sourceId']: m for m in conversation}
     role_ids = {p['id'] for p in participants}
@@ -135,6 +143,10 @@ def validate(raw, conversation, participants, *, summary_only=False, objections=
         if (test['speakerType']!='simulated_adviser' or response['speakerType']!='simulated_adviser'
                 or test['speakerId']==response['speakerId'] or order[test['sourceId']]>=order[response['sourceId']]):
             raise ValueError('examination needs a later response by another adviser')
+    debate_coverage.validate(value['coverage'], conversation, prior=previous_coverage,
+                             required=requires_examination,
+                             concluding=value['action']=='conclude' and not summary_only,
+                             text=_text)
     if value['action'] == 'continue' and not summary_only:
         focus = value['focus']
         if (not isinstance(focus, dict) or set(focus) != {'speakerId','targetMessageId','contribution'}
@@ -183,6 +195,7 @@ def response_format(conversation, participants, summary_only, repair_action=None
     schema = obj({'action':{'type':'string','enum':actions},
                   'reason':limited(800), 'checks':{'type':'array','items':check},
                   'examination':{'anyOf':[obj({'test':citation,'response':citation}),{'type':'null'}]},
+                  'coverage':debate_coverage.schema(source),
                   'focus':{'anyOf':[focus,{'type':'null'}]},
                   'outcome':{'type':'string','enum':['','converged','stalled']},
                   'findings':{'type':'array','items':finding}})
@@ -212,8 +225,12 @@ def evaluate(saved, *, proposed_plan=None, summary_only=False):
     state, _ = _load(saved) if saved.get('id') else ({},None)
     requires_examination = (not summary_only and state.get('mode')!='answer'
                             and not any(m['speakerType']=='user' for m in conversation[1:]))
+    human = next(m for m in reversed(conversation) if m['speakerType']=='user')
+    previous_coverage = debate_coverage.previous(state, human['sourceId'])
+    prior_review = state.get('review', {}) if state.get('humanSource') == human['sourceId'] else {}
     payload = {'conversation':conversation, 'participants':participants,
-               'latestUserInput':next(m for m in reversed(conversation) if m['speakerType']=='user'),
+               'latestUserInput':human, 'previousCoverage':previous_coverage,
+               'previousRequest':prior_review.get('focus'),
                'proposedContribution':proposed_plan, 'checkpointSummaryOnly':summary_only,
                'objectionsToCheck':objections, 'requiresExamination':requires_examination,
                'retrievedSources':agent_tools.evidence(saved['id']) if saved.get('id') else []}
@@ -221,10 +238,11 @@ def evaluate(saved, *, proposed_plan=None, summary_only=False):
     repair_action = None
     for attempt in range(2):
         raw = llm.chat(messages, max_tokens=4096, response_format=response_format(conversation, participants, summary_only, repair_action),
+                       timeout_seconds=55,
                        **llm.stage_model_options('speaker'))
         try:
             return validate(raw, conversation, participants, summary_only=summary_only, objections=objections,
-                            requires_examination=requires_examination)
+                            requires_examination=requires_examination, previous_coverage=previous_coverage)
         except (ValueError, TypeError, KeyError) as error:
             if attempt:
                 raise llm.CourseLLMError('Couldn’t verify the discussion review. Please try again.') from error

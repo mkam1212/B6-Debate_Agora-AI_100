@@ -57,6 +57,22 @@ class CourseLLMTests(unittest.TestCase):
         self.assertEqual(client.chat.completions.create.call_count,1)
         self.assertNotIn('reasoning_effort',client.chat.completions.create.call_args.kwargs)
 
+    def test_long_review_has_one_bounded_request_without_changing_other_calls(self):
+        client=Mock(); bounded=client.with_options.return_value
+        bounded.base_url=client.base_url='https://api.openai.com/v1/'
+        completion=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{}'),finish_reason='stop')])
+        bounded.chat.completions.create.return_value=completion
+        client.chat.completions.create.return_value=completion
+        with patch.object(llm,'_get_client',return_value=client):
+            llm.chat([{'role':'user','content':'Review'}],model='gpt-4.1',timeout_seconds=55)
+            llm.chat([{'role':'user','content':'Normal'}],model='gpt-4.1')
+        client.with_options.assert_called_once_with(timeout=55,max_retries=0)
+        bounded.chat.completions.create.assert_called_once()
+        client.chat.completions.create.assert_called_once()
+        for timeout in (0,56,-1,True,float('nan'),'55'):
+            with self.subTest(timeout=timeout),self.assertRaises(llm.CourseLLMError):
+                llm.chat([{'role':'user','content':'Review'}],timeout_seconds=timeout)
+
     def test_model_settings_are_read_from_backend_app_config(self):
         app = Flask(__name__)
         app.config.update(

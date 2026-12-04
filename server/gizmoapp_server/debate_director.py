@@ -288,6 +288,10 @@ def validate_decision(raw, saved, prior, requested=None, *, semantic=False, revi
         plan['ownPosition'] = own
         plan['targetPosition'] = other
     state = {'mode':mode,'positions':positions,'issues':issues,'humanSource':human,'contributions':contributions[-LEDGER_LIMIT:]}
+    # Explicitly requested speakers skip review, but must not erase unfinished
+    # decision questions. New human input is evaluated under a fresh scope.
+    if prior.get('humanSource') == human and prior.get('review'):
+        state['review'] = prior['review']
     return {'action':action,'plan':plan,'outcome':data['outcome'],'summary':summary,'state':state}
 
 
@@ -302,6 +306,12 @@ def decision_format(payload):
     positions = []
     for person in payload['participants']:
         own_sources = [m['sourceId'] for m in payload['conversation'] if m['speakerType'] == 'simulated_adviser' and m['speakerId'] == person['id']]
+        previous = payload.get('previousState', {}).get('positions', {}).get(person['id'], {})
+        if previous.get('messageId') in own_sources:
+            # Positions are updates, not a retelling of every earlier stance.
+            # Keep established evidence immutable at the provider schema too;
+            # otherwise a harmless relabel repeatedly trips the grounding guard.
+            own_sources = own_sources[own_sources.index(previous['messageId']) + 1:]
         if own_sources:
             positions.append(obj({'speakerId':{'type':'string','enum':[person['id']]},
                 'messageId':{'type':'string','enum':own_sources},'choice':choice,'reason':text}))
@@ -516,6 +526,8 @@ def save_decision(saved, reservation_id, decision):
                 count = sum(m.get('kind') in {'user','participant'} for m in saved['messages'])
                 connection.execute('INSERT INTO debate_session_summaries VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET body=excluded.body,content_hash=excluded.content_hash,message_count=excluded.message_count,source_revision=excluded.source_revision,updated_at=excluded.updated_at',
                     (saved['id'],decision['summary'],summary_fingerprint(saved),count,revision,_now()))
+                from .first_survey import mark_completed
+                mark_completed(connection, current)
                 finish_reply(reservation_id,False,commit=False)
             connection.commit()
         except Exception:

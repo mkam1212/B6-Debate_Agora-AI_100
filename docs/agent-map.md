@@ -14,8 +14,8 @@
   continuous discussion, summaries and attribution.
 - `debate_replies.py`: atomically save completed replies and usage; preserve
   paid replies when rebasing draft saves.
-- `debate_director.py`, `debate_review.py`: grounded planning and independent
-  semantic completion; summaries retain private quote evidence. `debate_depth.py`
+- `debate_director.py`, `debate_review.py`, `debate_coverage.py`: grounded planning,
+  persistent decision questions, quote-backed completion and summaries. `debate_depth.py`
   supplies legacy checkpoints; `debate_speech.py` handles spoken delivery.
   Production enables `DEBATE_DIRECTOR_ENABLED` and
   `DEBATE_SEMANTIC_REVIEW_ENABLED`; fixtures opt in.

@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from server.gizmoapp_server import debate_review, debate_director as director, debate_speech, agent_tools
+from server.gizmoapp_server import debate_review, debate_coverage, debate_director as director, debate_speech, agent_tools
 from server.gizmoapp_server.debate_chat import _saved_discussion_turns
 from server.gizmoapp_server.debate_sessions import fetch_session, _dump
 from server.gizmoapp_server.db import get_db
@@ -19,6 +19,7 @@ def checked_objections():
 
 def review_conclusion(source='saved-message:m4', quote='One overall prize would work.', text='They can keep one overall prize.'):
     return {'action':'conclude','reason':'The specific objection was corrected; another answer would repeat it.',
+            'coverage':[covered_question()],
             'examination':{'test':{'sourceId':'saved-message:m2','quote':'Separate categories need separate prizes.'},
                            'response':{'sourceId':'saved-message:m3','quote':'Why not keep one overall prize across categories?'}},
             'checks':checked_objections(),'focus':None,'outcome':'converged','findings':[
@@ -27,11 +28,20 @@ def review_conclusion(source='saved-message:m4', quote='One overall prize would 
 
 def review_continue(target='saved-message:m4'):
     return {'action':'continue','reason':'The rules changed after entry; whether that is fair remains unexamined.',
+            'coverage':[{'key':'fairness','question':'Is changing the comparison after entry fair?',
+                         'status':'open','reason':'Eligibility alone does not settle fairness.','examination':None}],
             'examination':None,
             'checks':checked_objections(),
             'focus':{'speakerId':'a','targetMessageId':target,
                      'contribution':'Test whether changing the comparison after entry is fair to either entrant.'},
             'outcome':'','findings':[]}
+
+
+def covered_question():
+    return {'key':'prizes','question':'Does a separate comparison require extra prizes?',
+            'status':'examined','reason':'The prize objection was tested and withdrawn by its author.',
+            'examination':{
+                'test':'saved-message:m2', 'response':'saved-message:m3', 'assessment':'saved-message:m4'}}
 
 
 def corrected_history():
@@ -118,6 +128,66 @@ class ReviewValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'later response'):
             self.check(value)
 
+    def test_comparison_proposal_and_answer_alone_do_not_complete_a_question(self):
+        value=review_conclusion()
+        exam=value['coverage'][0]['examination']
+        exam['assessment']=exam['response']
+        with self.assertRaisesRegex(ValueError,'later peer assessment'):
+            self.check(value)
+        exam['assessment']='saved-message:m1'
+        with self.assertRaisesRegex(ValueError,'later peer assessment'):
+            self.check(value)
+
+    def test_coverage_references_cannot_invent_evidence(self):
+        value=review_conclusion();value['coverage'][0]['examination']['assessment']='invented'
+        with self.assertRaisesRegex(ValueError,'actual saved speech'):
+            self.check(value)
+
+    def test_open_coverage_cannot_disappear_behind_an_agreed_procedure(self):
+        value=review_conclusion()
+        value['coverage']+=review_continue()['coverage']
+        with self.assertRaisesRegex(ValueError,'coverage question is still open'):
+            self.check(value)
+        # A user-requested checkpoint may honestly describe unfinished work.
+        debate_review.validate(json.dumps(value),self.conversation,self.saved['participants'],summary_only=True,
+                               objections=self.conversation[2:4])
+
+    def test_previous_questions_cannot_be_silently_dropped_or_renamed(self):
+        prior=review_continue()['coverage']
+        for value in (review_conclusion(),review_continue()):
+            if value['action']=='continue':
+                value['coverage'][0]['question']='A different question'
+            with self.subTest(action=value['action']),self.assertRaisesRegex(ValueError,'dropped or rewritten'):
+                debate_review.validate(json.dumps(value),self.conversation,self.saved['participants'],
+                                       previous_coverage=prior,objections=self.conversation[2:4])
+
+    def test_uncertainty_needs_an_examined_limit_not_an_escape_from_discussion(self):
+        value=review_conclusion();item=value['coverage'][0]
+        item.update(status='limited',examination=None)
+        with self.assertRaisesRegex(ValueError,'reasoned assessment'):
+            self.check(value)
+        item['examination']=covered_question()['examination']
+        self.check(value)
+
+    def test_initial_decision_requires_coverage_but_direct_answers_have_no_turn_quota(self):
+        value=review_conclusion();value['coverage']=[]
+        with self.assertRaisesRegex(ValueError,'coverage map'):
+            debate_review.validate(json.dumps(value),self.conversation,self.saved['participants'],requires_examination=True,
+                                   objections=self.conversation[2:4])
+        self.check(value)
+
+    def test_coverage_persists_only_within_the_current_user_question(self):
+        state={'humanSource':'opening-question:0','review':review_continue()}
+        self.assertEqual(debate_coverage.previous(state,'opening-question:0'),state['review']['coverage'])
+        self.assertEqual(debate_coverage.previous(state,'saved-message:new-user-input'),[])
+        self.assertEqual(debate_coverage.previous({'humanSource':'opening-question:0'},'opening-question:0'),[])
+
+    def test_explicit_speaker_request_preserves_unfinished_coverage(self):
+        prior={'humanSource':'opening-question:0','review':review_continue()}
+        result=director.validate_decision(json.dumps(fixtures.speaking(target='saved-message:m4')),
+                                          self.saved,prior,requested='a',semantic=True)
+        self.assertEqual(result['state']['review']['coverage'],prior['review']['coverage'])
+
 
 class ReviewedHttpTests(unittest.TestCase):
     def setUp(self):
@@ -185,6 +255,32 @@ class ReviewedHttpTests(unittest.TestCase):
             self.assertIn('"type": "done"',response.text)
         self.assertEqual(self.account()['used'],1)
         self.assertIn(review_continue()['focus']['contribution'],writer.call_args.args[0][0]['content'])
+        self.assertEqual(self.latest()['discussion']['state'],'active')
+
+    def test_saved_coverage_survives_turns_and_cannot_be_omitted_to_finish_early(self):
+        plan=fixtures.speaking(mode='debate',target='saved-message:m4',move='challenge_reason',point='rules')
+        with patch('server.gizmoapp_server.llm.chat',side_effect=[json.dumps(review_continue()),json.dumps(plan)]), patch(
+                'server.gizmoapp_server.llm.stream_chat',return_value=iter(['Would changing the comparison now be fair to either entrant?'])):
+            response=self.client.post(self.base+'/reply',json={},headers={'Accept':'text/event-stream'})
+            response.get_data()
+        self.assertIn('"type": "done"',response.text)
+        self.assertNotIn('coverage',response.text)
+        with self.app.app_context():
+            saved=fetch_session(get_db(),self.saved['id']); state,_=director._load(saved)
+            self.assertEqual(state['review']['coverage'],review_continue()['coverage'])
+        # Empty coverage cannot erase the remaining issue even if all explicit
+        # question marks have been declared answered. The failed hold is refunded.
+        invalid=review_conclusion(); invalid['coverage']=[]
+        invalid['checks'].append({'sourceId':'saved-message:'+self.latest()['messages'][-1]['id'],
+            'status':'not_material','reason':'A duplicate question.',
+            'evidence':[{'sourceId':'saved-message:m4','quote':'One overall prize would work.'}]})
+        with patch('server.gizmoapp_server.llm.chat',return_value=json.dumps(invalid)) as model:
+            response=self.client.post(self.base+'/reply',json={})
+        self.assertEqual(response.status_code,503,response.json)
+        payload=json.loads(model.call_args_list[0].args[0][1]['content'])
+        self.assertEqual(payload['previousCoverage'],review_continue()['coverage'])
+        self.assertEqual(payload['previousRequest'],review_continue()['focus'])
+        self.assertEqual(self.account()['used'],1)
         self.assertEqual(self.latest()['discussion']['state'],'active')
 
     def test_bad_evidence_repair_is_bounded_and_refunds_the_pending_hold(self):
