@@ -212,3 +212,118 @@ A synthetic transcript cannot establish that real people make better decisions o
 - Qualitative inspection found sensible matches for dry comparisons (`wry`), unhurried empathetic questions (`gentle`) and blunt serious questioning (`bold`). `calm` was less specific: it was also assigned to short, direct, unsmoothed questioning, where the relaxed face can feel too soft. The study does not establish an objective match-accuracy score. Voice descriptions themselves repeatedly used short serious questions versus playful concrete comparisons; the same scaffolding/sandwich example occurred three times. The evidence suggests voice-generation concentration as well as avatar-selection concentration, without isolating their causal contributions.
 - Given existing participant profiles and avatar IDs, the added travel role selected `reflective` and the added relationship role selected `curious`; both avoided the existing faces without frontend replacement. That demonstrates the addition path can use alternatives, not that it will reliably cover the whole library. No debate replies were generated, so this study evaluates generated profile/voice-to-avatar fit, not sustained conversational personality.
 - Synthetic account allowance was unchanged. Mail and web tools were disabled; no real-user credits or emails were used. Product Python and frontend JavaScript hashes were unchanged from the start to the end of the run. The preceding full validation remains applicable to that same source. Nothing was pushed or deployed.
+# Initial depth implementation — 2026-12-02 (superseded below)
+
+- Open-ended discussion now uses server-side readiness checkpoints: an initial
+  exchange needs at least six saved replies, up to three distinct voices, and
+  two distinct challenge → targeted answer → challenger assessment cycles.
+  The planning target is 8–12 useful replies, not a fixed stopping count.
+  Follow-ups need their own shorter exchange; earlier discussion cannot satisfy
+  its checkpoints. Direct factual tasks, explicit summary requests and already
+  settled user decisions use a separate answer mode, locked until new user input.
+- A tracked reply on another subject no longer counts as answering a challenge.
+  Reassessing a new answer can reuse a reason once; repeating the same point into
+  the room remains rejected. Early repeated plans get one bounded recovery toward
+  missing examination, not an automatic summary. Failed planning still refunds
+  the pending hold. Blocking questions can still wait for user input.
+- Spoken delivery allows a claim plus its concrete reason (usually 25–55 English
+  words) while preserving individual voices. Conclusion guidance asks which
+  argument survived scrutiny, what changed and why, and what remains uncertain;
+  it does not award a winner by agent agreement or invent a concession.
+- School V4's existing request/stream contract is unchanged: eight mocked replies
+  stream and persist once each, followed by the existing uncharged `settled`
+  receipt and cached summary. No frontend changes or database migration are
+  required. Existing completed sessions are not automatically restarted.
+- `make validate` passed: 416 Python tests ran (two optional historical-fixture
+  skips), 106 frontend tests passed, and JavaScript syntax checks passed. All new
+  tests use temporary accounts/databases and mocked models. These prove control
+  flow and compatibility, not real-model depth, naturalness or factual accuracy.
+  No live model evaluation, production deployment or GitHub push was performed.
+
+## Follow-up real-model study — 2026-12-02
+
+- Explicit user authorization permitted real models with disposable accounts and
+  databases. A frozen backend was tested on rent splitting, a 32-hour workweek,
+  AI-assisted art eligibility and a settled cancellation task. Real generated
+  casts used the configured role/speaker model (gpt-6.1-sol); the director used
+  gpt-6-luna. The tool adapter was enabled but hypothetical prompts disabled web
+  research. No real account credits, mail, production API or deployment were used.
+- Rent and workweek each completed 10 initial replies and 7 after new facts.
+  The cancellation task completed after one reply. Art produced 11 replies then
+  HTTP 503 during repeated-plan recovery, with no final summary or follow-up.
+  All 46 replies streamed and persisted once; disposable-wallet debits matched
+  completed replies. The failed art planning request was refunded.
+- Quality is not a release pass. Rent repeated its premium-versus-exact-amount
+  distinction. Workweek reasoned correctly about six saved hours versus eight
+  removed hours, but its summary strengthened an estimate-first objection into
+  a proof-first requirement. Rent's first summary leaked internal message IDs.
+  Art corrected an actual claim but later repeated an explicitly hypothetical
+  access concern; an obsolete earlier challenge still blocked completion after
+  three recorded examination cycles. Exact reply linkage did not establish that
+  the underlying objection was still live. The tool adapter also retains 10–25
+  word guidance conflicting with the newer 25–55 word speech instruction.
+- Full unchanged transcripts, summaries, failures and accounting are retained in
+  ignored `var/studies/depth-20261202-v1-*.json`, with the qualitative review in
+  `var/studies/depth-20261202-review.md`. Initial harness setup failed before
+  discussion due to an omitted avatar field; generated casts were then reused.
+  Invalid public-snapshot readiness observations were explicitly flagged and
+  replaced for assessment by replaying every accepted model plan against saved
+  speech (`replayAudit`). No product fixes were mixed into this frozen study.
+
+## Semantic completion and grounded summaries — 2026-12-02
+
+- Production now uses `debate_review.py` alongside the director. The independent
+  reviewer reads attributed speech and participant priorities, classifies actual
+  objections, and directs the next useful response or verifies completion. The
+  earlier numeric depth floor and exact reply-chain requirements remain only in
+  the legacy path; they do not decide production completion. Initial open debates
+  must cite an actual consequential test and a later peer response before closing.
+  A materially open objection prevents closure; a withdrawn or indirectly answered
+  objection does not require ceremonial repetition. Follow-ups can end after a
+  sufficient answer without forcing another speaker to spend a reply.
+- The reviewer writes public findings with private exact-quote evidence. Unknown
+  sources, misquoted support, missing two-sided evidence for comparative judgments,
+  internal identifiers and unsupported resolution chronology are rejected. This
+  validates provenance, not semantic truth; manual transcript assessment remains
+  necessary. Manual summaries use the same review path without ending the room.
+  Length-only format repair preserves its continue/conclude decision, with bounded
+  retries and unchanged pending-hold refunds on failure.
+- Web-enabled and plain speaking paths share the 25–55-word delivery guidance.
+  The speaking layer retains each role's voice with shorter instructions and no
+  requirement to repeat caveats, suggest scripts, or manufacture witty opposition.
+  The school frontend, public API/SSE shapes, sharing, membership and accounting
+  contracts are unchanged. No frontend import or database migration is needed
+  for these refinements; nothing was pushed or deployed.
+- Intermediate live batches are retained, including failures. `semantic-v2`
+  accepted conditional agreement too quickly; `semantic-v3` exposed a one-speaker
+  follow-up/repeat dead end; `semantic-v4` exposed overlong review tasks and a
+  format repair that changed a continue decision into early closure. These runs
+  prompted the final evidence and length-repair changes rather than being omitted
+  from evaluation.
+- Frozen `semantic-v5` used real configured models on AI-assisted art eligibility,
+  volunteer concert tickets, code review, shared dinner costs, transit allocation
+  and individual project grading, each followed by a changed fact; a settled picnic
+  cancellation was the control. Six casts came from earlier real generation; the
+  grading cast was generated afresh. All 13 phases completed normally, producing
+  27 durable replies and 21 independent review calls, without failed requests or
+  hitting the harness cap. Disposable-wallet debits matched the 27 completed
+  replies; summaries did not spend replies. Real users' credits and email were
+  untouched. Hypothetical questions disabled web research, so this does not test
+  factual retrieval accuracy.
+- Manual inspection found a concrete command-versus-typo distinction, a revised
+  ticket decision after a prior promise surfaced, correct appetizer accounting,
+  preserved transport uncertainty, and a five-reply grading exchange distinguishing
+  effort, useful output, demonstrated understanding and corroborated participation.
+  Its summary retained the unresolved weighting preference instead of inventing
+  a winning ratio. Art completed both phases and distinguished eligibility from
+  authorship and unverifiable hours. The first five questions requested explicit
+  assumption labeling; grading omitted that extra instruction. Serious voices
+  remain fairly measured, and several simple follow-ups finish after one reply.
+  These are qualitative small-sample improvements, not guaranteed depth or style.
+- Added review work has a cost: final-batch spoken-request durations had a median
+  of 5.74 seconds and maximum of 19.93 seconds in the local harness. Summary review
+  requests are separate; these are not browser latency measurements or a service
+  guarantee. Full validation passed: 433 Python tests (two optional historical
+  skips), 106 frontend tests, and JavaScript syntax checks. Inspection report and
+  full conversations: ignored `var/studies/depth-20261202-fixed-review.md` and
+  `var/studies/depth-20261202-semantic-v5-*.json`.

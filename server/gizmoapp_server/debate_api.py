@@ -1188,16 +1188,15 @@ def register_debate_routes(app: Flask) -> None:
             "conversation": conversation,
         }
         try:
-            summary = llm.chat(
-                [
-                    {"role": "system", "content": _DEBATE_SUMMARY_SYSTEM_PROMPT},
-                    {
-                        "role": "user",
-                        "content": json.dumps(summary_context, ensure_ascii=False, separators=(",", ":")),
-                    },
-                ],
-                max_tokens=650,
-            )
+            from . import debate_review
+            if debate_review.enabled():
+                summary = debate_review.evaluate(session, summary_only=True)['summary']
+            else:
+                summary = llm.chat(
+                    [{"role":"system", "content":_DEBATE_SUMMARY_SYSTEM_PROMPT},
+                     {"role":"user", "content":json.dumps(summary_context, ensure_ascii=False, separators=(",", ":"))}],
+                    max_tokens=650,
+                )
         except llm.CourseLLMError:
             return _error("Couldn’t update the summary. Please try again.", 503)
         if not isinstance(summary, str) or not summary.strip():

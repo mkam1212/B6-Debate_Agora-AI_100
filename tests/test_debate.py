@@ -3866,7 +3866,7 @@ class AgentDebateApiTests(unittest.TestCase):
         self.assertIn("Add one small, useful contribution", system_prompt)
         self.assertIn("Never include your own name", system_prompt)
         self.assertIn(DEFAULT_LANGUAGE_INSTRUCTION, system_prompt)
-        self.assertIn("10–25 English words", system_prompt)
+        self.assertIn("25–55 English words", system_prompt)
 
     def test_chat_role_reply_rejects_unknown_participant_without_model_call(self):
         created = self.client.post("/api/debate/sessions", json=chat_session_payload())

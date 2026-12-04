@@ -7,7 +7,7 @@ import re
 
 from flask import current_app
 
-from . import llm
+from . import llm, debate_depth, debate_review
 from .account_api import AccountError
 from .account_usage import finish_reply, usage_summary
 from .db import WRITE_LOCK, get_db
@@ -19,6 +19,7 @@ from .debate_sessions import _dump, _now, fetch_session
 KEY = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 MOVES = {'challenge_choice', 'challenge_reason', 'defend', 'answer', 'clarify', 'concede', 'build'}
 QUIET = {'converged', 'stalled', 'needs_input'}
+LEDGER_LIMIT = 64
 SYSTEM = (
     f'{DEFAULT_LANGUAGE_INSTRUCTION} '
     'You are the shared director of a discussion, not a speaking participant. Update a grounded ledger from actual '
@@ -34,8 +35,14 @@ SYSTEM = (
     'speaker’s choice only when their own actual words support it, never from your intended next reply. '
     'A role may stay quiet when it has nothing to add. Give an actually challenged speaker a chance to answer, '
     'rather than rotating everyone through agreement. Follow unresolved reasons, not the urge to keep chatting. '
-    'Before concluding, let at least two distinct agents make substantive contributions, including a response '
-    'to the actual first argument. Once someone has replied, target a specific peer message, not the opening '
+    'Use completionReadiness as guidance, never a quota. Develop the question until its consequential reasons '
+    'have been examined; do not fill a target number of replies. Expose distinct priorities, test the strongest reasons '
+    'with a realistic counterexample, causal assumption, evidence or trade-off, let the challenged person answer, '
+    'then let the challenger judge whether that answer actually fixes the objection. Stay on that issue long '
+    'enough to examine it. A list of opinions, politeness or several agents agreeing is not critical examination. '
+    'A test can support the original conclusion; do not invent an opposing position or move the goalposts. '
+    'Use challenge_reason to test an assumption even when both people favor the same choice. '
+    'Once someone has replied, target a specific peer message, not the opening '
     'question again: this is one conversation, not separate advisers answering the user in parallel. Agreement '
     'can be brief and specific; do not hand out another version of the same advice. A new actual user message '
     'can of course be answered directly. Consider every unheard participant’s distinct priority before ending. '
@@ -44,7 +51,10 @@ SYSTEM = (
     'tradeoff or misunderstanding. Do not claim silent people agreed or disagreed. '
     'After new user input, someone must answer that input before concluding again; a summary alone does not '
     'fulfill the requested conversational response. '
-    'If everyone has already answered and the next contribution would only rephrase those reasons, conclude. '
+    'If the important reasons have been tested and the next contribution would only rephrase them, propose '
+    'conclude. Routing hints may include objections already answered indirectly or withdrawn. Do not revive them '
+    'just to obtain an exact reply link. When reviewFocus is supplied, carry out that specific useful contribution '
+    'without inventing another issue or rescripting it as agreement. It is an independent check of actual progress. '
     'Different priorities may remain unresolved: conclude as stalled instead of forcing consensus or a winner. '
     'Do not invent a new hurdle or research project to prolong a settled discussion. A user correction changes only '
     'what it actually answers. After a user-settled decision, fulfill their requested task rather than reopening it. '
@@ -56,7 +66,11 @@ SYSTEM = (
     'to a different choice, supported by the cited intervening reason. Do not script witty wording or a full reply. '
     'requestedSpeakerId means the user wants that agent to respond now: use speak with that ID, with a useful '
     'answer or brief acknowledgment if the matter is settled; do not manufacture opposition. '
-    'Return one JSON object, no Markdown. Exact top-level keys: positions, issues, action, plan, outcome, summary. '
+    'Return one JSON object, no Markdown. Exact top-level keys: mode, positions, issues, action, plan, outcome, summary. '
+    'mode is debate for open decisions, value conflicts, competing explanations and requests to explore a question '
+    'more deeply, including new constraints on an unsettled question. Use answer only for a direct factual query, '
+    'a greeting, an explicit request to stop/summarize, or a concrete task AFTER the user settled the decision. '
+    'Follow allowedModes. Never select answer merely because agents agree, you ran out of ideas or want to end early. '
     'positions is a list of updates only: {speakerId,messageId,choice,reason}. choice is a short stable '
     'snake_case key or null when the person expresses no recommendation; reason is a concise plain explanation. '
     'Keep an earlier grounded position when the latest words only ask a question. Never attribute user facts to '
@@ -72,9 +86,12 @@ SYSTEM = (
     'example or changed judgment. It is not approval or a rephrased conclusion. Target the exact message being '
     'answered. For the opening target opening-question:0. The speaker chooses the spoken words. '
     'For speak, outcome and summary are empty strings. For ask, outcome is needs_input and summary is empty. '
-    'For conclude, plan is null; outcome is converged or stalled, and summary is 60–120 English words or similar '
-    'brevity in the requested language. Summarize where it landed, the real remaining difference, and any known '
-    'uncertainty. Preserve who held which view; do not invent a user decision or winner. Do not tell people to '
+    'For conclude, plan is null; outcome is converged or stalled, and summary is 90–160 English words or similar '
+    'brevity in the requested language. Give an argued verdict: which claim held up better against which objection '
+    'and why, who changed or narrowed a view and what persuaded them, and the strongest remaining difference. '
+    'When evidence or priorities do not establish a winner, say exactly what remains undecided. Judge arguments, '
+    'not people or the number of agreeing agents. Agent assertions are not verified facts; distinguish retrieved '
+    'evidence, assumptions and unknowns. Preserve who held which view; do not invent a user decision or winner. Do not tell people to '
     'continue or perform assigned work. Do not output a chat message when there is no worthwhile next turn.'
 )
 
@@ -138,28 +155,18 @@ def _key(value, *, nullable=False):
 
 def unanswered_challenges(saved, contributions):
     """A real challenge needs an answer; newer user input starts a fresh exchange."""
-    messages = saved['messages']
-    latest_user = max((i for i,m in enumerate(messages) if m.get('kind') == 'user'), default=-1)
-    roles = {p['id'] for p in saved['participants']}
-    outstanding = []
-    for item in contributions:
-        if item.get('move') not in {'challenge_choice','challenge_reason'} or item.get('targetSpeakerId') not in roles or item['targetSpeakerId'] == item['speakerId']:
-            continue
-        index = next((i for i,m in enumerate(messages) if m.get('id') == item.get('messageId')), -1)
-        if index <= latest_user:
-            continue
-        if not any(m.get('roleId') == item['targetSpeakerId'] for m in messages[index+1:]):
-            outstanding.append({'speakerId':item['targetSpeakerId'],'challengeMessageId':item['messageId']})
-    return outstanding
+    return [{'speakerId': c['targetSpeakerId'], 'challengeMessageId': c['messageId']}
+            for c, answer, _, legacy_answer in debate_depth.challenge_responses(saved, contributions)
+            if not answer and not legacy_answer]
 
 
-def validate_decision(raw, saved, prior, requested=None):
+def validate_decision(raw, saved, prior, requested=None, *, semantic=False, review_focus=None):
     """Validate references, authorship, stance relations and repeated semantic plans."""
     from .debate_chat import _saved_discussion_turns
     if not isinstance(raw, str) or len(raw) > 24_000:
         raise ValueError('invalid decision size')
     data = json.loads(raw)
-    if not isinstance(data, dict) or set(data) != {'positions', 'issues', 'action', 'plan', 'outcome', 'summary'}:
+    if not isinstance(data, dict) or set(data) != {'mode', 'positions', 'issues', 'action', 'plan', 'outcome', 'summary'}:
         raise ValueError('invalid director fields')
     sources = {m['sourceId']: m for m in _saved_discussion_turns(saved)}
     roles = {r['id'] for r in saved['participants']}
@@ -209,6 +216,11 @@ def validate_decision(raw, saved, prior, requested=None):
         raise ValueError('duplicate issue key')
     human = next((m['sourceId'] for m in reversed(list(sources.values())) if m['speakerType'] == 'user'), 'opening-question:0')
     contributions = prior.get('contributions', []) if prior.get('humanSource') == human else []
+    mode = data['mode']
+    if mode not in {'debate', 'answer'}:
+        raise ValueError('invalid discussion mode')
+    if prior.get('humanSource') == human and prior.get('mode', mode) != mode:
+        raise ValueError('discussion mode cannot change without new user input')
     action = data['action']
     if action not in {'speak','ask','conclude'}:
         raise ValueError('invalid action')
@@ -216,13 +228,13 @@ def validate_decision(raw, saved, prior, requested=None):
     if action == 'conclude':
         if requested or data['plan'] is not None or data['outcome'] not in {'converged','stalled'} or not summary:
             raise ValueError('invalid conclusion')
-        heard = {m['speakerId'] for m in sources.values() if m['speakerType'] == 'simulated_adviser'}
-        if len(heard) < min(2, len(roles)):
-            raise ValueError('conclusion requires an actual exchange between agents')
         if list(sources.values())[-1]['speakerType'] == 'user':
             raise ValueError('new user input needs a conversational response')
-        if unanswered_challenges(saved, contributions):
+        if not semantic and unanswered_challenges(saved, contributions):
             raise ValueError('a directly challenged speaker still needs a chance to answer')
+        depth = debate_depth.readiness(saved, contributions, mode)
+        if not semantic and not depth['ready']:
+            raise ValueError('conclusion requires an actual exchange: ' + ' '.join(depth['gaps']))
         # The engine owns the completion state. Preserve open issues and stop
         # honestly at an unresolved difference instead of retrying another speech.
         if data['outcome'] == 'converged' and (any(i['status'] == 'open' for i in issues)
@@ -258,15 +270,24 @@ def validate_decision(raw, saved, prior, requested=None):
             and c.get('move') in {'challenge_choice','challenge_reason'} and c.get('targetSpeakerId') == plan['speakerId']
             for c in contributions)
         defended = any(c.get('targetMessageId') == target['sourceId'] and c.get('speakerId') == plan['speakerId'] for c in contributions)
-        new_defense = plan['move'] in {'defend','answer'} and direct_challenge and not defended
-        if not requested and signature in [c['key'] for c in contributions] and not new_defense:
+        new_defense = plan['move'] in debate_depth.ANSWERS and direct_challenge and not defended
+        # Reassessing a specific answer is a new interaction, even if the
+        # speaker keeps the same reason. Repeating it into the room is not.
+        new_assessment = any(c['speakerId'] == plan['speakerId'] and answer and not reaction
+            and 'saved-message:' + answer['messageId'] == target['sourceId']
+            for c, answer, reaction, _ in debate_depth.challenge_responses(saved, contributions))
+        if review_focus:
+            if any(plan[k] != review_focus[k] for k in ('speakerId','targetMessageId')):
+                raise ValueError('plan does not follow the reviewed contribution')
+            plan['contribution'] = review_focus['contribution']
+        if not requested and signature in [c['key'] for c in contributions] and not (new_defense or new_assessment or review_focus):
             raise ValueError('repeated contribution')
         if data['outcome'] != ('needs_input' if action == 'ask' else '') or summary:
             raise ValueError('invalid speaking outcome')
         plan['target'] = target
         plan['ownPosition'] = own
         plan['targetPosition'] = other
-    state = {'positions':positions,'issues':issues,'humanSource':human,'contributions':contributions[-16:]}
+    state = {'mode':mode,'positions':positions,'issues':issues,'humanSource':human,'contributions':contributions[-LEDGER_LIMIT:]}
     return {'action':action,'plan':plan,'outcome':data['outcome'],'summary':summary,'state':state}
 
 
@@ -291,14 +312,76 @@ def decision_format(payload):
     latest_user = max(i for i,m in enumerate(payload['conversation']) if m['speakerType'] == 'user')
     peers = [m['sourceId'] for m in payload['conversation'][latest_user+1:] if m['speakerType'] == 'simulated_adviser']
     target = {'type':'string','enum':peers} if peers and not payload.get('requestedSpeakerId') else source
-    plan = obj({'speakerId':speaker,'targetMessageId':target,'move':{'type':'string','enum':sorted(MOVES)},
+    focus = payload.get('reviewFocus')
+    planned_speaker = {'type':'string','enum':[focus['speakerId']]} if focus else speaker
+    if focus:
+        target = {'type':'string','enum':[focus['targetMessageId']]}
+    plan = obj({'speakerId':planned_speaker,'targetMessageId':target,'move':{'type':'string','enum':sorted(MOVES)},
                 'issueKey':text,'pointKey':text,'choice':choice,'contribution':text})
-    schema = obj({'positions':{'type':'array','items':{'anyOf':positions} if positions else obj({}),
+    schema = obj({'mode':{'type':'string','enum':payload['allowedModes']},
+                  'positions':{'type':'array','items':{'anyOf':positions} if positions else obj({}),
                               'maxItems':len(positions)},'issues':{'type':'array','items':issue},
                   'action':{'type':'string','enum':payload['allowedActions']},
                   'plan':{'anyOf':[plan,{'type':'null'}]},
                   'outcome':{'type':'string','enum':['','needs_input','converged','stalled']},'summary':text})
     return {'type':'json_schema','json_schema':{'name':'debate_turn_decision','strict':True,'schema':schema}}
+
+
+def _reviewed_conclusion(review, state, saved):
+    return {'action':'conclude', 'plan':None, 'outcome':review['outcome'], 'summary':review['summary'],
+            'state':{**state, 'review':{**review, 'contextHash':fingerprint(saved)}}}
+
+
+def _prepare_reviewed(saved, state, payload, requested):
+    """Progress has a separate judge; message-routing bookkeeping cannot force filler."""
+    turns, _, _, followup = debate_depth.exchange(saved, state.get('contributions', []))
+    latest_is_user = payload['conversation'][-1]['speakerType'] == 'user'
+    can_propose_end = not requested and not latest_is_user
+    payload = {**payload, 'allowedActions':['speak','ask','conclude'] if can_propose_end else ['speak','ask'],
+               'responseRequired':not can_propose_end,
+               'completionReadiness':{'advisoryOnly':True,
+                   'guidance':'Examine meaningful open reasons. A changed label, reply link or turn count is not progress.'}}
+    # Review every subsequent contribution after the opening; earlier endings
+    # and repeat rejections also require review. User-requested speakers retain control.
+    review = None
+    if can_propose_end and len(turns) >= (1 if followup else 2) and state.get('mode') != 'answer':
+        review = debate_review.evaluate(saved)
+        if review['action'] == 'conclude':
+            return _reviewed_conclusion(review, state, saved)
+    feedback = ''
+    for attempt in range(3):
+        if review:
+            payload['reviewFocus'] = review['focus']
+            payload['allowedActions'] = ['speak','ask']
+        messages = [{'role':'system','content':SYSTEM}, {'role':'user','content':_dump(payload)}]
+        if feedback:
+            messages.append({'role':'user','content':feedback})
+        raw = llm.chat(messages, max_tokens=min(4096, 1500 + 300*len(saved['participants'])),
+                       response_format=decision_format(payload))
+        try:
+            decision = validate_decision(raw, saved, state, requested, semantic=True,
+                                         review_focus=review['focus'] if review else None)
+        except (ValueError, TypeError, KeyError) as error:
+            current_app.logger.warning('DEBATE_DIRECTOR reviewed rejection=%s attempt=%s', str(error)[:100], attempt+1)
+            if str(error) == 'repeated contribution' and can_propose_end and not review:
+                review = debate_review.evaluate(saved, proposed_plan=json.loads(raw).get('plan'))
+                if review['action'] == 'conclude':
+                    return _reviewed_conclusion(review, state, saved)
+            elif attempt >= 1:
+                raise llm.CourseLLMError('Couldn’t plan a useful next reply. Please try again.') from error
+            feedback = ('Repair the plan: ' + str(error) + '. Use actual source IDs and stable keys. '
+                        'Follow reviewFocus exactly when present; do not revive withdrawn or answered objections.')
+            continue
+        if decision['action'] == 'conclude':
+            review = debate_review.evaluate(saved)
+            if review['action'] == 'conclude':
+                return _reviewed_conclusion(review, decision['state'], saved)
+            feedback = 'The independent review found a consequential unexamined reason. Follow reviewFocus.'
+            continue
+        if review:
+            decision['state']['review'] = {**review, 'contextHash':fingerprint(saved)}
+        return decision
+    raise llm.CourseLLMError('Couldn’t plan a useful next reply. Please try again.')
 
 
 def prepare(saved, reservation_id, requested=None):
@@ -310,19 +393,31 @@ def prepare(saved, reservation_id, requested=None):
         raise AccountError('The conversation changed. Continue from the latest messages.',409)
     generation = hold['director_generation']
     conversation = _saved_discussion_turns(saved)
-    heard = {m['speakerId'] for m in conversation if m['speakerType'] == 'simulated_adviser'}
-    challenges = unanswered_challenges(saved, state.get('contributions', []))
+    human = next(m for m in reversed(conversation) if m['speakerType'] == 'user')
+    same_exchange = state.get('humanSource') == human['sourceId']
+    contributions = state.get('contributions', []) if same_exchange else []
+    mode = state.get('mode') if same_exchange else None
+    turns, _, _, _ = debate_depth.exchange(saved, contributions)
+    heard = {m['roleId'] for m in turns}
+    challenges = unanswered_challenges(saved, contributions)
+    depth = debate_depth.readiness(saved, contributions, mode or 'debate')
     response_needed = bool(requested or challenges or conversation[-1]['speakerType'] == 'user'
-                           or len(heard) < min(2, len(saved['participants'])))
+                           or not depth['ready'])
     payload = {'openingQuestion':saved['question'],'previousState':state,'requestedSpeakerId':requested,
                'allowedActions':['speak','ask'] if response_needed else ['speak','ask','conclude'],
+               'allowedModes':[mode] if mode else ['debate','answer'],
+               'completionReadiness':depth,
                'responseRequired':response_needed,
-               'latestUserInput':next(m for m in reversed(conversation) if m['speakerType'] == 'user'),
+               'latestUserInput':human,
                'unansweredChallenges':challenges,
                'unheardParticipants':[p['id'] for p in saved['participants'] if p['id'] not in heard],
                'participants':[{'id':p['id'],'name':p['name'],'identity':p.get('identity',''),
                                 'priorities':_role_prompt_and_style(p['prompt'])[0]} for p in saved['participants']],
                'conversation':conversation}
+    if debate_review.enabled():
+        decision = _prepare_reviewed(saved, state, payload, requested)
+        decision['generation'] = generation
+        return decision
     messages = [{'role':'system','content':SYSTEM}, {'role':'user','content':_dump(payload)}]
     decision = None
     for attempt in range(2):
@@ -334,21 +429,30 @@ def prepare(saved, reservation_id, requested=None):
         except (ValueError, TypeError, KeyError) as error:
             current_app.logger.warning('DEBATE_DIRECTOR rejected=%s attempt=%s', str(error)[:100], attempt+1)
             if attempt:
-                if str(error) == 'repeated contribution' and not response_needed:
-                    # Exhaustion is a normal outcome. Generate a summary from
-                    # saved speech, rather than charge for a rejected extra turn.
-                    closing_payload = {**payload,'allowedActions':['conclude']}
-                    closing_messages = [*messages, {'role':'user','content':
+                if str(error) == 'repeated contribution':
+                    # A repeated plan is not proof of a fully examined question.
+                    # One bounded recovery follows a missing checkpoint, or
+                    # summarizes only when the durable exchange is ready.
+                    recovery_actions = ['speak','ask'] if response_needed else ['conclude']
+                    recovery_payload = {**payload,'allowedActions':recovery_actions}
+                    recovery_instruction = (
+                        'The proposed point repeats an old reason, but the discussion is not ready to finish. '
+                        'Follow completionReadiness and unansweredChallenges: choose an actual unanswered challenge, '
+                        'assess its answer, or test a relevant unexamined assumption with a concrete example. '
+                        'Do not rename an old point, manufacture conflict, or mark agreement as examination. '
+                        'Use ask only if a missing user fact prevents meaningful progress.' if response_needed else
                         'The proposed contribution was already covered twice. No unanswered user turn or direct '
                         'challenge remains. End here using only action conclude. Summarize actual saved messages; '
-                        'preserve any unresolved difference without inventing a concession or winner.'}]
-                    closed = llm.chat(closing_messages,max_tokens=1500,response_format=decision_format(closing_payload))
+                        'judge which reasoning held up and preserve unresolved differences without inventing a winner.')
+                    recovery_messages = [*messages, {'role':'assistant','content':raw},
+                                         {'role':'user','content':recovery_instruction}]
+                    recovered = llm.chat(recovery_messages,max_tokens=2000,response_format=decision_format(recovery_payload))
                     try:
-                        decision = validate_decision(closed,saved,state,requested)
-                    except (ValueError,TypeError,KeyError) as closing_error:
-                        raise llm.CourseLLMError('Couldn’t finish the discussion summary. Please try again.') from closing_error
-                    if decision['action'] != 'conclude':
-                        raise llm.CourseLLMError('Couldn’t finish the discussion summary. Please try again.')
+                        decision = validate_decision(recovered,saved,state,requested)
+                        if decision['action'] not in recovery_actions:
+                            raise ValueError('invalid recovery action')
+                    except (ValueError,TypeError,KeyError) as recovery_error:
+                        raise llm.CourseLLMError('Couldn’t plan a useful next reply. Please try again.') from recovery_error
                     break
                 raise llm.CourseLLMError('Couldn’t plan a useful next reply. Please try again.') from error
             # Repair a bounded plan before any speech, not a hidden rewritten chat reply.
@@ -357,7 +461,8 @@ def prepare(saved, reservation_id, requested=None):
                              '. Re-evaluate using the same saved messages. Every plan issueKey must have a matching '
                              'object in issues with a real messageId. Do not manufacture a new contribution. '
                              'Use only allowedActions. A new user task requires a spoken answer, not a summary. '
-                             'Otherwise choose conclude if the only next turn repeats prior reasoning. Return the complete JSON object.'})
+                             'An unfinished reasoning checkpoint needs examination, not a repeat or premature summary. '
+                             'Conclude only when completionReadiness is ready. Return the complete JSON object.'})
     if decision['action'] == 'conclude' and any(decision['summary'].strip() == m['content'].strip()
             for m in conversation if m['speakerType'] == 'simulated_adviser'):
         # A requested artifact (e.g. a tester note) is not the discussion recap.
@@ -428,7 +533,7 @@ def record_contribution(connection, saved, plan):
     state = json.loads(row['state_json'])
     state['contributions'] = [*state.get('contributions',[]), {'key':[plan['issueKey'],plan['pointKey']],
         'speakerId':plan['speakerId'],'messageId':saved['messages'][-1]['id'],
-        'move':plan['move'],'targetSpeakerId':plan['target']['speakerId'],'targetMessageId':plan['targetMessageId']}][-16:]
+        'move':plan['move'],'targetSpeakerId':plan['target']['speakerId'],'targetMessageId':plan['targetMessageId']}][-LEDGER_LIMIT:]
     connection.execute('UPDATE debate_director_state SET state_json=? WHERE session_id=?', (_dump(state),saved['id']))
     if (plan.get('needsInput') and plan.get('directorGeneration') == row['generation']
             and plan.get('contextFingerprint') == fingerprint(saved, len(saved['messages']) - 1)):

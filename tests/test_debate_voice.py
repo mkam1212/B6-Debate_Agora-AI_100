@@ -30,7 +30,7 @@ class VoiceValidationTests(unittest.TestCase):
         opening={'sourceId':'opening-question:0','speakerType':'user'}
         peer={'sourceId':'saved-message:one','speakerType':'simulated_adviser','speakerId':'a'}
         human={'sourceId':'saved-message:human','speakerType':'user'}
-        payload={'participants':[{'id':'a'}],'allowedActions':['speak'],'conversation':[opening,peer]}
+        payload={'participants':[{'id':'a'}],'allowedActions':['speak'],'allowedModes':['debate'],'conversation':[opening,peer]}
         def targets():
             schema=director.decision_format(payload)['json_schema']['schema']
             return schema['properties']['plan']['anyOf'][0]['properties']['targetMessageId']['enum']

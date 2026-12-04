@@ -14,7 +14,7 @@ from typing import Any
 
 from flask import g, has_request_context
 
-from . import llm, agent_tools
+from . import llm, agent_tools, debate_speech
 from .debate_language import DEFAULT_LANGUAGE_INSTRUCTION
 from .debate_rounds import round_context, round_guidance
 
@@ -37,9 +37,9 @@ _COORDINATOR_RECENT_MESSAGE_COUNT = 8
 _COORDINATOR_MAX_TOKENS = 192
 _STYLE_FOOTER = re.compile(r"\n\n\[Conversation style: (Balanced|Exploratory|Challenging|Concise)\] [^\n]*\Z")
 _STYLE_GUIDANCE = {
-    'Balanced': 'Stay with the actual disagreement and answer the other person’s reason. Keep your view while its reason still holds; change it when the objection is actually answered. One or two brief spoken sentences, without automatic praise or a compulsory pro/con recap.',
+    'Balanced': 'Stay with the actual disagreement and answer the other person’s reason. Keep your view while its reason still holds; change it when the objection is actually answered. A brief spoken reply with one concrete reason, without automatic praise or a compulsory pro/con recap.',
     'Exploratory': 'Try one concrete what-if that tests the actual disagreement, or ask someone about the gap in their reasoning. Keep it brief and conversational; do not replace the disagreement with a list of ideas.',
-    'Challenging': 'Test a specific claim with a pointed question or concrete counterexample. Follow through on an unanswered objection; stop using it when answered. One or two brief spoken sentences, without inventing a new hurdle to avoid conceding.',
+    'Challenging': 'Test a specific claim with a pointed question or concrete counterexample. Follow through on an unanswered objection; stop using it when answered. A brief spoken reply, without inventing a new hurdle to avoid conceding.',
     'Concise': 'One short spoken sentence that gets to the actual point of disagreement or answers it. Skip generic agreement, praise and recaps.',
 }
 _COORDINATOR_SYSTEM_PROMPT = (
@@ -368,7 +368,7 @@ _REPLY_CONTENT_SYSTEM_PROMPT = (
     "Humor is optional, never a gag quota. Do not repeat a stock joke, force slang or emojis, ridicule a person, "
     "or make light of grief, distress or another sensitive situation. Be tough on the argument, not on people. "
     "Avoid bureaucratic phrasing, abstract lists, motivational wrap-ups and a compulsory pro/con balance in every turn. "
-    "Usually 10–25 English words, or about 20–50 Chinese characters, in one or two short sentences with a spoken rhythm. "
+    + debate_speech.LENGTH_GUIDE +
     "Chinese should sound like friends chatting, not translated commentary: use everyday phrasing, natural short beats "
     "and an occasional fragment. On everyday light topics, warm teasing and a playful callback are welcome. "
     "Do not pad a finished point into a complete-sounding mini-essay. "
@@ -407,8 +407,8 @@ _REPLY_PLAIN_TEXT_SYSTEM_PROMPT = (
     + "Return only the concise plain-text reply; do not include a control line or machine-readable metadata."
 )
 _REPLY_DELIVERY_GUIDE = (
-    "A short group-chat message to friends, not a polished paragraph. Usually 10–25 English words or 20–50 Chinese "
-    "characters; one point, then hand the conversation back. Answer the other person's reason, not just their conclusion. "
+    "A short group-chat message to friends, not a polished paragraph. " + debate_speech.LENGTH_GUIDE +
+    "One point, then hand the conversation back. Answer the other person's reason, not just their conclusion. "
     "Unanswered objection: press that exact gap. Answered objection: stop using it. Partly answered: separate what "
     "changed from the real remaining difference. A compromise is not persuasive merely because it sounds reasonable. "
     "Honor their actual clarification: do not rebut a ban after they explicitly allowed the thing. Different priorities "

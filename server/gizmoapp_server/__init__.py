@@ -31,12 +31,16 @@ def create_app(test_config: dict | None = None, shell_variant: str | None = None
     app.json = StrictJSONProvider(app)
     app.config.update(load_settings(shell_variant=shell_variant))
     app.config.setdefault('DEBATE_DIRECTOR_ENABLED', True)
+    app.config.setdefault('DEBATE_SEMANTIC_REVIEW_ENABLED', True)
 
     if test_config:
         app.config.update(test_config)
         # Legacy provider fixtures opt into the new structured director explicitly.
         if app.config['TESTING'] and 'DEBATE_DIRECTOR_ENABLED' not in test_config:
             app.config['DEBATE_DIRECTOR_ENABLED'] = False
+        if app.config['TESTING'] and 'DEBATE_SEMANTIC_REVIEW_ENABLED' not in test_config:
+            # Isolate older provider fixtures; review/integration studies opt in.
+            app.config['DEBATE_SEMANTIC_REVIEW_ENABLED'] = False
         if app.config['TESTING']:
             # A developer's local model experiments must not alter mocked test contracts.
             for setting in ('DEBATE_ROLE_MODEL', 'DEBATE_SPEAKER_MODEL'):

@@ -68,7 +68,7 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(round_context(saved)['replyNumber'], 2)
         prompt = build_reply_messages(saved, saved['participants'][0])[0]['content']
         self.assertIn('central disagreement', prompt)
-        self.assertIn('one or two short sentences', prompt)
+        self.assertIn('2–3 short sentences', prompt)
 
 
 class RoundHttpTests(unittest.TestCase):

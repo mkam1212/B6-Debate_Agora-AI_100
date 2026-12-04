@@ -1,19 +1,21 @@
 # Code map
 
 - `server/gizmoapp_server/__init__.py`: application setup and route registration.
-- `config.py`, `db.py`: environment settings, schema migrations and backups.
+- `config.py`, `db.py`: configuration, migrations and backups.
 - `account_api.py`, `account_usage.py`, `account_invites.py`: authentication,
   allowance accounting, reviews and invitation delivery.
 - `debate_api.py`, `debate_chat.py`, `debate_rounds.py`: streamed replies,
-  continuous discussion and summaries. Keep role instructions and source attribution.
+  continuous discussion, summaries and attribution.
 - `debate_replies.py`: atomically save completed replies and usage; preserve
   paid replies when rebasing draft saves.
-- `debate_director.py`, `debate_speech.py`: persistent stance/issue memory,
-  validated turn plans and spoken delivery. Migration 20 stores completion state;
-  quiet outcomes summarize/refund; new input reopens discussion.
-  Fixtures opt in with `DEBATE_DIRECTOR_ENABLED=True`; production enables it.
-- `debate_roles.py`, `debate_voice.py`: generated speaking profiles, saved separately
-  from viewpoints; `llm.py` supports optional role/speaker model settings.
+- `debate_director.py`, `debate_review.py`: grounded planning and independent
+  semantic completion; summaries retain private quote evidence. `debate_depth.py`
+  supplies legacy checkpoints; `debate_speech.py` handles spoken delivery.
+  Quiet outcomes summarize/refund; new input reopens discussion. School APIs stay
+  unchanged. Production enables `DEBATE_DIRECTOR_ENABLED` and
+  `DEBATE_SEMANTIC_REVIEW_ENABLED`; fixtures opt in.
+- `debate_roles.py`, `debate_voice.py`: speaking profiles separate from viewpoints;
+  `llm.py` supports optional role/speaker model settings.
 - `agent_avatars.py`, `static/app/text/agent-avatars.js`, `agent-avatars.css`:
   local SVG avatars and picker; existing role-generation calls select stable IDs.
 - `session_access.py`, `attachments.py`, `agent_tools.py`: private histories,

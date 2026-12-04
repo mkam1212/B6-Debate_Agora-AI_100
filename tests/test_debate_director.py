@@ -20,15 +20,17 @@ def snapshot():
         'debateStarted':True,'paused':False}
 
 
-def speaking(*, speaker='a', target='opening-question:0', move='answer', point='budget', choice='wait', positions=None):
-    return {'positions':positions or [],'issues':[{'key':'booking','messageId':'opening-question:0',
+def speaking(*, speaker='a', target='opening-question:0', move='answer', point='budget', choice='wait', positions=None, mode='answer'):
+    # Direct-answer fixtures isolate accounting/grounding tests. Open-ended
+    # debate completion is exercised separately in test_debate_depth.
+    return {'mode':mode,'positions':positions or [],'issues':[{'key':'booking','messageId':'opening-question:0',
         'quote':'wait before booking','question':'Book now or wait?','status':'open'}], 'action':'speak',
         'plan':{'speakerId':speaker,'targetMessageId':target,'move':move,'issueKey':'booking','pointKey':point,
                 'choice':choice,'contribution':'Explain why waiting avoids an unfunded commitment.'},'outcome':'','summary':''}
 
 
-def conclusion():
-    return {'positions':[],'issues':[],'action':'conclude','plan':None,'outcome':'converged',
+def conclusion(mode='answer'):
+    return {'mode':mode,'positions':[],'issues':[],'action':'conclude','plan':None,'outcome':'converged',
             'summary':'The friends favor waiting. Nobody has agreed to cover a missing share; availability remains unknown.'}
 
 
@@ -125,7 +127,7 @@ class DirectorValidationTests(unittest.TestCase):
     def test_one_speaker_and_unanswered_new_input_cannot_end_the_exchange(self):
         self.saved['messages'] = self.saved['messages'][:1]
         with self.assertRaisesRegex(ValueError,'actual exchange'):
-            director.validate_decision(json.dumps(conclusion()),self.saved,{})
+            director.validate_decision(json.dumps(conclusion('debate')),self.saved,{})
         self.saved['messages'].append({'id':'m4','kind':'participant','roleId':'b','body':'The refund deadline is too early.'})
         self.saved['messages'].append({'id':'m5','kind':'user','body':'All four are confirmed now.'})
         with self.assertRaisesRegex(ValueError,'new user input'):
@@ -403,6 +405,7 @@ class DirectorDefaultTests(unittest.TestCase):
             self.assertFalse(app.testing)
             with app.app_context():
                 self.assertTrue(director.enabled())
+                self.assertTrue(app.config['DEBATE_SEMANTIC_REVIEW_ENABLED'])
                 columns=[r[1] for r in get_db().execute('PRAGMA table_info(account_reply_reservations)')]
                 self.assertIn('director_generation',columns)
 
