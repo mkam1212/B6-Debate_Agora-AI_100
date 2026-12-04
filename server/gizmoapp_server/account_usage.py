@@ -22,6 +22,11 @@ def award_invitation(connection, invitee_id, inviter_id):
         return
     if not connection.execute("SELECT id FROM account_users WHERE id=?", (inviter_id,)).fetchone():
         return
+    from .invitation_limits import claim_slot, INVITE_LIMIT
+    invitee = connection.execute('SELECT email FROM account_users WHERE id=?', (invitee_id,)).fetchone()
+    count = connection.execute('SELECT COUNT(*) FROM account_referrals WHERE inviter_id=?', (inviter_id,)).fetchone()[0]
+    if count >= INVITE_LIMIT or not invitee or not claim_slot(connection, inviter_id, invitee['email']):
+        return
     reward = current_app.config["ACCOUNT_INVITE_REWARD"]
     now = int(time.time())
     inserted = connection.execute("INSERT OR IGNORE INTO account_referrals VALUES (?,?,?,?)", (invitee_id, inviter_id, reward, now)).rowcount
@@ -92,6 +97,14 @@ def review_credit_request(request_id, replies=50, *, decline=False):
             ensure_wallet(connection, row["user_id"])
             connection.execute("UPDATE account_wallets SET balance=balance+? WHERE user_id=?", (replies, row["user_id"]))
             connection.execute("INSERT INTO account_usage_entries VALUES (?,?,?,?,?,?)", (secrets.token_hex(16), row["user_id"], "credit_request", replies, request_id, int(time.time())))
+        from flask import has_request_context
+        if has_request_context():
+            from .account_api import current_user
+            from .admin_console import _audit
+            actor = current_user()
+            if actor:
+                _audit(connection, actor, 'decline_credit' if decline else 'approve_credit', request_id,
+                       {'userId': row['user_id'], 'replies': 0 if decline else replies, 'reason': 'Reviewed in the existing reply request screen'})
         connection.commit()
         return True
 
@@ -126,6 +139,10 @@ def reserve_reply(user_id, session_id=None, *, expected_revision=None):
     with WRITE_LOCK:
         connection.execute("BEGIN IMMEDIATE")
         from .collaboration import room_for, can_participate
+        if connection.execute('SELECT 1 FROM account_users WHERE id=? AND suspended=1', (user_id,)).fetchone():
+            raise AccountError('This account is unavailable.', 403)
+        if session_id and connection.execute('SELECT 1 FROM debate_sessions s JOIN account_users u ON u.id=s.owner_id WHERE s.id=? AND (s.admin_blocked=1 OR u.suspended=1)', (session_id,)).fetchone():
+            raise AccountError('This conversation is unavailable.', 403)
         room = room_for(connection, session_id) if session_id else None
         payer_id = user_id
         if room:

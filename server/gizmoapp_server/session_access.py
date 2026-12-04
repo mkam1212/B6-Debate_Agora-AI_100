@@ -26,6 +26,8 @@ def require_session(session_id, *, edit=False, interact=False):
     saved = fetch_session(get_db(), session_id) if ID.fullmatch(session_id) else None
     if saved is None:
         raise AccountError("This conversation is unavailable.", 404)
+    if get_db().execute('SELECT 1 FROM debate_sessions s LEFT JOIN account_users u ON u.id=s.owner_id WHERE s.id=? AND (s.admin_blocked=1 OR u.suspended=1)', (session_id,)).fetchone():
+        raise AccountError('This conversation is unavailable.', 404)
     # Opening an explicit viewing URL stays read-only, even for signed-in members.
     token = request.headers.get("X-Debate-Share") or request.args.get("share", "")
     if token and not edit and not interact:

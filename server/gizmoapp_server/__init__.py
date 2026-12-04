@@ -77,5 +77,7 @@ def create_app(test_config: dict | None = None, shell_variant: str | None = None
     from .conversation_invites import register_conversation_invite_routes
     register_collaboration_routes(app)
     register_conversation_invite_routes(app)
+    from .admin_console import register_admin_routes
+    register_admin_routes(app)
     register_page_routes(app)
     return app

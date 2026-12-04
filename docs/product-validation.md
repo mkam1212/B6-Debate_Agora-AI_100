@@ -327,3 +327,21 @@ A synthetic transcript cannot establish that real people make better decisions o
   skips), 106 frontend tests, and JavaScript syntax checks. Inspection report and
   full conversations: ignored `var/studies/depth-20261202-fixed-review.md` and
   `var/studies/depth-20261202-semantic-v5-*.json`.
+
+### Private administration and lifetime invitations — 2026-12-03
+
+- Five lifetime referral recipients enforced by the backend across email and
+  invite links; atomic batches, duplicate/failed-email retries, concurrent final
+  slots and verified redemption tested. Historical rewards are preserved.
+- `/admin/guolinn` requires the exact approved admin account and server-side
+  privilege; generic admin paths return 404. CSRF, self-lockout prevention,
+  idempotent audited edits, safe exports and HTML escaping tested.
+- Suspension revokes sessions, blocks new sign-ins and host spending; blocking
+  conversations invalidates pending replies and viewing links. Refunds and
+  available-balance edits are transactional.
+- Synthetic desktop/mobile browser checks covered admin login, account details,
+  the confirmation dialog, balance updates and conversation inspection.
+- Existing school account/debate/SSE payloads and app assets remain unchanged.
+  No school frontend reimport is required. Actual school iframe not exercised.
+- Actual provider token counts are recorded going forward, including terminal
+  streaming usage. Missing/historical counts remain unavailable.

@@ -69,7 +69,7 @@ def current_user():
         return None
     return get_db().execute(
         "SELECT u.* FROM account_users u JOIN account_sessions s ON u.id=s.user_id "
-        "WHERE s.token_hash=? AND s.expires_at>?", (_digest(token), _now())
+        "WHERE s.token_hash=? AND s.expires_at>? AND u.suspended=0", (_digest(token), _now())
     ).fetchone()
 
 
@@ -117,6 +117,8 @@ def _rate_limit(key, limit, seconds):
 
 def _sign_in(user_id):
     connection = get_db()
+    if connection.execute('SELECT 1 FROM account_users WHERE id=? AND suspended=1', (user_id,)).fetchone():
+        raise AccountError('This account is unavailable. Contact the administrator.', 403)
     old = session.get("account_token")
     if isinstance(old, str):
         connection.execute("DELETE FROM account_sessions WHERE token_hash=?", (_digest(old),))
@@ -242,6 +244,8 @@ def register_account_routes(app):
     def account_send_invites():
         from .account_invites import send_email_invitations
         data, user = payload(), _require_user()
+        if user['invites_disabled']:
+            raise AccountError('Invitations are unavailable for this account.', 403)
         _rate_limit(f"invites:{user['id']}", 12, 3600)
         _rate_limit(f"invites-ip:{request.remote_addr}", 30, 3600)
         return jsonify(send_email_invitations(user, data))

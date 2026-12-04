@@ -70,6 +70,9 @@ def send_email_invitations(user, data):
     jobs, already, registered = [], [], []
     with WRITE_LOCK:
         connection.execute("BEGIN IMMEDIATE")
+        allowed = connection.execute('SELECT 1 FROM account_users WHERE id=? AND suspended=0 AND invites_disabled=0', (user['id'],)).fetchone()
+        if not allowed:
+            raise AccountError('Invitations are unavailable for this account.', 403)
         wallet = ensure_wallet(connection, user["id"])
         url = _invitation_url(wallet["invite_code"])
         reward = current_app.config["ACCOUNT_INVITE_REWARD"]
@@ -82,6 +85,9 @@ def send_email_invitations(user, data):
                 already.append(email)
                 continue
             if not row:
+                from .invitation_limits import claim_slot
+                if not claim_slot(connection, user['id'], email):
+                    raise AccountError('You can invite up to 5 people in total. Your invitation limit has been reached.', 409)
                 message = {
                     "from": sender, "to": [email], **invitation_email_content(user["name"], url, reward),
                 }

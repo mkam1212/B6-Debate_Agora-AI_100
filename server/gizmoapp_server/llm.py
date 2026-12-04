@@ -188,6 +188,8 @@ def _create_completion(client: Any, **arguments: Any) -> tuple[Any, dict[str, st
         attempts = ({},)
     if official_api and "max_tokens" in arguments:
         arguments["max_completion_tokens"] = arguments.pop("max_tokens")
+    if official_api and arguments.get("stream"):
+        arguments["stream_options"] = {"include_usage": True}
     last = len(attempts) - 1
     position = 0
     while position <= last:
@@ -278,6 +280,8 @@ def chat(
         _notify_completion(on_completion, request_metadata=request_metadata, failure="transport_error")
         raise CourseLLMError(_transport_error_message(validated_messages, exc)) from exc
 
+    from .model_usage import record_model_usage
+    record_model_usage(getattr(response, "usage", None), model or model_name())
     if not response.choices:
         _notify_completion(
             on_completion,
@@ -322,12 +326,15 @@ def stream_chat(
     finish_reason = None
     output_chars = 0
     completion_reported = False
+    provider_usage = None
 
     def report(failure: str | None = None) -> None:
         nonlocal completion_reported
         if completion_reported:
             return
         completion_reported = True
+        from .model_usage import record_model_usage
+        record_model_usage(provider_usage, model or model_name())
         _notify_completion(
             on_completion,
             finish_reason=finish_reason,
@@ -347,6 +354,8 @@ def stream_chat(
         )
         emitted = False
         for chunk in response:
+            if getattr(chunk, "usage", None) is not None:
+                provider_usage = chunk.usage
             choices = getattr(chunk, "choices", None) or []
             if not choices:
                 continue

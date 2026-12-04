@@ -51,3 +51,30 @@ The live deployment uses Cloudflare Full (strict) for this hostname, a valid ori
 4. Run `.venv/bin/python server/manage.py check-ready --shell text`, restart the application service, and check the public website, workspace, and readiness URL.
 
 Production creates a daily SQLite backup and retains the latest 14 copies on the server. These local backups do not protect against losing the whole instance; maintain a separate protected copy before destructive maintenance. Never commit database files, backups, logs, private keys, or real environment files.
+
+## School client compatibility and administration
+
+The school frontend is independently released. Keep the existing `/api/account/*`,
+`/api/debate/*`, attachments and SSE payloads compatible; this release requires no
+school code, login or storage changes. Admin assets are served separately.
+
+`/admin` and `/admin/` return 404. `/admin/guolinn` offers a sign-in screen and
+requires both the verified `guolinn@student.ubc.ca` account and its existing
+`account_admins` record. A hidden URL is not the authorization boundary. Business
+exports exclude password hashes, authentication sessions, verification codes,
+provider credentials and invitation bearer tokens. Each administrative change
+requires CSRF, a reason and an idempotency key; sensitive reads/downloads are also
+audited. Suspension is reversible; no permanent account deletion is exposed.
+
+Migration 21 adds invitation slots, suspension flags, conversation blocking,
+audit and provider usage records. Existing accounts, wallets and messages are
+preserved. Existing invitation/reward records backfill lifetime slots, including
+failed deliveries (timeouts may have delivered). Retrying the same recipient
+reuses its slot. Previously awarded credits are not clawed back. More than five
+historic recipients remain readable but no further recipients/rewards qualify.
+Unrewarded signups can still register with the normal starter allowance. Shared
+conversation invitations do not grant referral rewards and remain separate.
+
+Model usage displays provider counts only; missing counts are marked unavailable.
+Historical token usage cannot be recovered. Reply balances and the debit ledger
+remain the authoritative product allowance, independently of model token counts.

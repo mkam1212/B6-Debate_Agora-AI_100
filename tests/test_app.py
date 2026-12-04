@@ -248,12 +248,11 @@ class GizmoAppTestCase(unittest.TestCase):
         self.assertIn("ResizeObserver loop completed with undelivered notifications.", boot_source)
         self.assertIn("event.preventDefault()", boot_source)
 
-    def test_admin_is_available_only_when_enabled(self):
+    def test_generic_admin_is_unavailable_even_when_legacy_feature_enabled(self):
         app = self.make_app(enabled_features=frozenset({"admin"}))
         response = app.test_client().get("/admin/")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("Deployment-facing details", response.get_data(as_text=True))
+        self.assertEqual(response.status_code, 404)
 
 
 if __name__ == "__main__":

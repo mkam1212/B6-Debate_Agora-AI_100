@@ -358,6 +358,42 @@ CREATE TABLE debate_director_state (
 );
 ALTER TABLE account_reply_reservations ADD COLUMN director_generation INTEGER;
 """
+SCHEMA_MIGRATIONS[21] = """
+ALTER TABLE account_users ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE account_users ADD COLUMN invites_disabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE debate_sessions ADD COLUMN admin_blocked INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE account_invite_slots (
+    inviter_id TEXT NOT NULL REFERENCES account_users(id),
+    email TEXT NOT NULL COLLATE NOCASE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(inviter_id,email)
+);
+INSERT OR IGNORE INTO account_invite_slots SELECT inviter_id,email,created_at FROM account_email_invites;
+INSERT OR IGNORE INTO account_invite_slots
+    SELECT r.inviter_id,u.email,r.created_at FROM account_referrals r JOIN account_users u ON u.id=r.invitee_id;
+CREATE TABLE admin_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    detail_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL,
+    operation_id TEXT UNIQUE
+);
+CREATE TABLE model_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT,
+    payer_id TEXT,
+    session_id TEXT,
+    endpoint TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX model_usage_user ON model_usage(user_id,created_at);
+CREATE INDEX model_usage_payer ON model_usage(payer_id,created_at);
+"""
 LATEST_SCHEMA_VERSION = max(SCHEMA_MIGRATIONS)
 BUSY_TIMEOUT_MS = 10_000
 WRITE_RETRY_DELAYS = (0.05, 0.15, 0.35)

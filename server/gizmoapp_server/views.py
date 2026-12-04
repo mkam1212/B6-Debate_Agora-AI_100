@@ -77,24 +77,6 @@ def register_page_routes(app: Flask) -> None:
     def application():
         return render_application()
 
-    if "admin" in app.config["ENABLED_FEATURES"]:
-        @app.get(scoped_path(prefix, "admin/"))
-        def admin_page():
-            summary = database_summary(current_app.config)
-            sample_nodes = fetch_sample_nodes(get_db())
-            return render_template(
-                "admin.html",
-                app_name=current_app.config["APP_NAME"],
-                shell_label=current_app.config["APP_SHELL_LABEL"],
-                shell_variant=current_app.config["APP_SHELL"],
-                root_path=_root_path(),
-                now=datetime.now(UTC).isoformat(),
-                summary=summary,
-                sample_nodes=sample_nodes,
-                notes=current_app.config["ADMIN_NOTES"],
-                available_shells=current_app.config["AVAILABLE_SHELLS"],
-            )
-
     @app.route(root_path, defaults={"path": ""})
     @app.route(f"{root_path}<path:path>")
     def index(path: str):

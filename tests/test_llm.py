@@ -100,7 +100,7 @@ class CourseLLMTests(unittest.TestCase):
             self.assertEqual(list(llm.stream_chat([{"role": "user", "content": "hello"}], max_tokens=100)), ["Hello"])
         client.chat.completions.create.assert_called_once_with(
             model="gpt-6-luna", messages=[{"role": "user", "content": "hello"}],
-            max_completion_tokens=100, stream=True, reasoning_effort="none",
+            max_completion_tokens=100, stream=True, stream_options={"include_usage": True}, reasoning_effort="none",
         )
 
     def test_client_has_bounded_timeout_and_retry(self):

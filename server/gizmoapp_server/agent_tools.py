@@ -229,6 +229,8 @@ def stream_reply(session, messages):
                 a = event.annotation
                 source_annotations.append(a if isinstance(a, dict) else a.model_dump())
             elif kind == 'response.completed':
+                from .model_usage import record_model_usage
+                record_model_usage(getattr(event.response, 'usage', None), model)
                 completed = event.response.status == 'completed'
             elif kind in {'response.failed', 'response.incomplete', 'error'}:
                 raise llm.CourseLLMError('This reply stopped early. Try again.')
