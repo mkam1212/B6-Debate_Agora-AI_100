@@ -7,7 +7,7 @@ import { AGENT_TEMPLATES, createAgentTemplateDraft, editedVoice } from "./agent-
 import { createFolders, captureFolderPanels, animateFolderPanels } from "./folders.js?v=startup-111";
 
 import { createSharing } from "./sharing.js?v=startup-111";
-import { renderDemoSidebar, renderDemoAgentDetails } from "./demo-view.js?v=startup-111";
+import { renderDemoSidebar, renderDemoAgentDetails } from "./demo-view.js?v=perspectives-112";
 
 const HISTORY_KEY = "agora-session-history-v1";
 const PROFILE_KEY = "agora-local-profile-v1";
@@ -304,7 +304,7 @@ export function createWorkspace({ basePath, appPath, getState, beforeNavigate, n
       <div class="agent-editor-identity">${agentAvatarPicker(role, index)}<div><strong data-agent-name>${add ? "A new perspective" : esc(agentName(role))}</strong><span data-agent-perspective>${add ? "A fresh voice for this conversation." : esc(role.identity || "Debate participant")}</span></div></div>
       ${add ? `<div class="agent-templates" role="group" aria-label="Thinking approach"><div class="agent-template-heading"><span class="agent-templates-label">Approach</span><span class="agent-template-status" data-agent-template-status role="status" hidden><span class="agent-template-spinner" aria-hidden="true"></span><span data-agent-template-status-text></span></span></div><div class="agent-template-list">${AGENT_TEMPLATES.map(template => `<button type="button" class="agent-template" data-workspace="agent-template" data-template-id="${esc(template.id)}" aria-pressed="false" title="${esc(template.description)}">${esc(template.identity)}</button>`).join("")}</div><p class="agent-template-description" data-agent-template-description>Choose an approach, or write your own.</p></div>` : ""}
       <label class="field">Name<input name="name" value="${esc(role.name)}" maxlength="48" placeholder="e.g. Maya" required autocomplete="off"></label>
-      <label class="field">Perspective<input name="identity" value="${esc(role.identity || "")}" maxlength="96" placeholder="e.g. Optimist"></label>
+      <label class="field">Perspective<input name="identity" value="${esc(role.identity || "")}" maxlength="96" placeholder="e.g. Student developer"></label>
       <label class="field">Personality<textarea name="prompt" rows="4" maxlength="1000" placeholder="How should this agent think and contribute?" required>${esc(role.prompt)}</textarea></label>
       <label class="field agent-voice-field">Voice<input name="voiceDescription" value="${esc(role.voice?.description || '')}" maxlength="180" placeholder="e.g. Dry humor, quick replies, no speeches" autocomplete="off"></label>
       <p class="form-error" data-agent-error role="alert" hidden></p>

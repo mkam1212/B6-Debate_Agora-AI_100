@@ -20,15 +20,15 @@ const references = [
   },
 ];
 const roles = [
-  { id: 'demo-milo', name: 'Milo', identity: 'Build it, then improve it', roleType: 'Builder', avatarId: 'sunny', avatarColor: '#e6a21a',
+  { id: 'demo-milo', name: 'Milo', identity: 'Student developer', roleType: 'Builder', avatarId: 'sunny', avatarColor: '#e6a21a',
     voice: { description: 'Upbeat and direct, with an occasional dry joke. Short replies, no speeches.' },
-    prompt: 'An upbeat, practical builder. Defends shipping a small working product. Uses dry, light jokes; changes course when a concrete failure disproves a claim.' },
-  { id: 'demo-june', name: 'June', identity: 'Make the claim earn its keep', roleType: 'Skeptic', avatarId: 'scholar', avatarColor: '#8b5cf6',
+    prompt: 'Values learning by building something useful, even if it looks rough. Will rethink a shortcut when a real test shows it does not work.' },
+  { id: 'demo-june', name: 'June', identity: 'Course teaching assistant', roleType: 'Skeptic', avatarId: 'scholar', avatarColor: '#8b5cf6',
     voice: { description: 'Calm, sharp, and plain-spoken. Asks pointed questions without putting people down.' },
-    prompt: 'A precise, plain-spoken skeptic. Tests claims against examples and sources. Does not demand perfection or turn every reply into a lecture.' },
-  { id: 'demo-nora', name: 'Nora', identity: 'Think about the person using it', roleType: 'Analyst', avatarId: 'curious', avatarColor: '#059669',
+    prompt: 'Values understanding over a polished result. Can accept a modest prototype when students can explain their choices and back up their claims.' },
+  { id: 'demo-nora', name: 'Nora', identity: 'Student project lead', roleType: 'Analyst', avatarId: 'curious', avatarColor: '#059669',
     voice: { description: 'Warm and matter-of-fact. Uses everyday examples and clear, practical questions.' },
-    prompt: 'A curious product thinker. Uses everyday scenarios, asks who is left out, and turns disagreement into a concrete next step without flattening it.' },
+    prompt: 'Values work the whole team can use and explain. Will trade extra features for shared responsibility, but needs a practical way to finish.' },
 ];
 const human = (id, body) => ({ id, kind: 'user', authorId: 'demo-casey', authorName: 'Casey', body });
 const reply = (id, roleId, body, extra = {}) => ({ id, kind: 'participant', roleId: `demo-${roleId}`, body, ...extra });

@@ -19,7 +19,12 @@ controls. Its summary is fixed; viewing it cannot generate a paid summary. The
 shared-session polling loop explicitly excludes demos. Start your own opens the
 ordinary blank conversation flow and keeps its normal authentication requirements.
 
-The example contrasts a fast builder, a skeptical tester and a product thinker.
+Perspective uses the same concrete role/status meaning as live role generation:
+Milo is a student developer, June a course teaching assistant, and Nora a student
+project lead. These are simulated viewpoints, not members of the user's actual
+group or people with knowledge of its grading rules. Personality describes their
+priorities, trade-offs and openness to evidence; speaking habits stay in Voice.
+The compatibility roleType tags do not substitute for these identities.
 A fictional failed fresh-browser check changes the builder's position. The final
 summary distinguishes reported facts, external guidance, proposed tests and
 unresolved results; it does not claim the app has been fixed or certified safe.

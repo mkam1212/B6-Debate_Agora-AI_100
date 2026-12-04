@@ -2,9 +2,9 @@ import { agentAvatarId, isAgentAvatar, assignAgentAvatars } from './agent-avatar
 import { consumeStartIntent, rememberStartIntent } from "./start-flow.js?v=startup-111";
 import { requestEventStream, requestJson } from "../api.js?v=startup-111";
 import { icon, initials, agentName, avatar, agentAvatarPicker, installAvatarPickerDismissal, randomAvatarColor, isAvatarColor } from "./ui.js?v=startup-111";
-import { createWorkspace } from "./workspace.js?v=startup-111";
-import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=startup-111";
-import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=startup-111";
+import { createWorkspace } from "./workspace.js?v=perspectives-112";
+import { DEMO_ID, createDemoConversation, isDemoRoute } from "./demo-conversation.js?v=perspectives-112";
+import { renderDemoIntro, renderDemoText, renderDemoSearch, renderDemoSummary } from "./demo-view.js?v=perspectives-112";
 import { renderSummaryCopy } from "./summary-view.js?v=startup-111";
 import { trustedCitations, renderCitedText, streamingText } from "./sources.js?v=startup-111";
 import { isDialogBackdropClick, mentionAtCaret, mentionedRole, insertRoleMention, discussionTurnDelay, CONVERSATION_STYLES, withConversationStyle } from "./interaction-utils.js?v=startup-111";
