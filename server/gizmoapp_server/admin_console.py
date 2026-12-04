@@ -9,13 +9,14 @@ from datetime import datetime, UTC
 
 from flask import abort, current_app, jsonify, redirect, render_template, request, send_file, session
 
-from .account_api import AccountError, _name, _avatar_color, current_user, is_credit_reviewer
+from .account_api import AccountError, _name, _avatar_color, is_credit_reviewer
 from .account_usage import ensure_wallet, finish_reply
 from .config import scoped_path
 from .db import WRITE_LOCK, get_db
 from .debate_sessions import fetch_session
 from .views import _public_prefix
 from .site_traffic import traffic_summary
+from .admin_auth import admin_user, register_admin_auth
 
 PAGE_SIZE = 50
 
@@ -26,7 +27,7 @@ def _audit(connection, actor, action, target='', detail=None, operation=None):
 
 
 def _require_admin():
-    user = current_user()
+    user = admin_user()
     if not is_credit_reviewer(user):
         abort(404)
     return user
@@ -187,6 +188,7 @@ def apply_action(actor, data):
 
 
 def register_admin_routes(app):
+    register_admin_auth(app)
     prefix = app.config['URL_PREFIX']
     route = scoped_path(prefix, 'admin/guolinn')
 
@@ -208,11 +210,12 @@ def register_admin_routes(app):
 
     @app.get(route)
     def admin_console():
-        user = current_user()
+        user = admin_user()
         base = scoped_path(_public_prefix(), 'admin/guolinn')
         assets = scoped_path(_public_prefix(), 'app/admin/')
         if user and not is_credit_reviewer(user):
             abort(404)
+        session.setdefault('admin_login_csrf', secrets.token_urlsafe(32))
         if not user:
             return render_template('admin_console.html', signed_in=False, base=base, assets=assets, app_base=scoped_path(_public_prefix(), 'app'), api=scoped_path(_public_prefix(), 'api/account/')), 401
         session.setdefault('csrf', secrets.token_urlsafe(32))

@@ -12,6 +12,11 @@ login?.addEventListener('submit', async event => {
   button.disabled = true;
   error.textContent = '';
   try {
+    if (login.dataset.loginUrl) {
+      await jsonResponse(await fetch(login.dataset.loginUrl, {method:'POST', body:new URLSearchParams(new FormData(login))}));
+      window.location.reload();
+      return;
+    }
     const state = await jsonResponse(await fetch(`${accountApi}session`, {cache: 'no-store'}));
     const result = await jsonResponse(await fetch(`${accountApi}sign-in`, {method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token':state.csrfToken}, body:JSON.stringify(Object.fromEntries(new FormData(login)))}));
     if (!result.user?.isAdmin) throw new Error('This account does not have administrator access.');

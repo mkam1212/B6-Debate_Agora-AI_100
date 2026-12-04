@@ -224,6 +224,8 @@ def load_settings(shell_variant: str | None = None, repo_root: Path | None = Non
         "REPO_ROOT": repo_root,
         "STATIC_ROOT": static_dir,
         "SECRET_KEY": secret_key,
+        "ADMIN_USERNAME": environ.get("GIZMO_ADMIN_USERNAME", "guolinn"),
+        "ADMIN_PASSWORD_HASH": environ.get("GIZMO_ADMIN_PASSWORD_HASH", ""),
         "SESSION_COOKIE_HTTPONLY": True,
         "SESSION_COOKIE_SAMESITE": "Lax",
         "SESSION_COOKIE_SECURE": app_environment == "production",
