@@ -1,7 +1,7 @@
 # Membership, support and launch-day giveaway
 
 Website pages: `/membership`, `/donate`, `/spin`. Private administration stays
-at `/admin/operator/commerce` and requires the designated verified administrator.
+at `/admin/commerce` and requires the designated verified administrator.
 No generic `/admin` route is exposed. School clients need no frontend update:
 all grants feed the existing transactional account wallet and old response shapes.
 

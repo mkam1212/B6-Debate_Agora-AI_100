@@ -226,7 +226,7 @@ def load_settings(shell_variant: str | None = None, repo_root: Path | None = Non
         "SECRET_KEY": secret_key,
         "ADMIN_USERNAME": environ.get("GIZMO_ADMIN_USERNAME", "").strip(),
         "ADMIN_EMAIL": environ.get("GIZMO_ADMIN_EMAIL", "").strip().casefold(),
-        "ADMIN_SLUG": environ.get("GIZMO_ADMIN_SLUG", "operator").strip(),
+        "ADMIN_SLUG": environ.get("GIZMO_ADMIN_SLUG", "").strip(),
         "ADMIN_PASSWORD_HASH": environ.get("GIZMO_ADMIN_PASSWORD_HASH", ""),
         "SESSION_COOKIE_HTTPONLY": True,
         "SESSION_COOKIE_SAMESITE": "Lax",

@@ -15,10 +15,10 @@ from .views import _public_prefix
 
 
 def admin_path(config=None):
-    slug = (config if config is not None else current_app.config).get('ADMIN_SLUG', 'operator')
-    if not isinstance(slug, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', slug):
-        raise ValueError('GIZMO_ADMIN_SLUG must be a single lowercase name (letters, digits or hyphens).')
-    return 'admin/' + slug
+    slug = (config if config is not None else current_app.config).get('ADMIN_SLUG', '')
+    if not isinstance(slug, str) or (slug and not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', slug)):
+        raise ValueError('GIZMO_ADMIN_SLUG must be empty or a single lowercase name (letters, digits or hyphens).')
+    return 'admin' + ('/' + slug if slug else '')
 
 
 def enabled():

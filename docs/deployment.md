@@ -82,7 +82,7 @@ The school frontend is independently released. Keep the existing `/api/account/*
 `/api/debate/*`, attachments and SSE payloads compatible; this release requires no
 school code, login or storage changes. Admin assets are served separately.
 
-`/admin` and `/admin/` return 404. `/admin/operator` offers a sign-in screen and
+`/admin` and `/admin/` offer the default sign-in screen. Administration
 requires both the verified account configured in `GIZMO_ADMIN_EMAIL` and its existing
 `account_admins` record. A hidden URL is not the authorization boundary. Business
 exports exclude password hashes, authentication sessions, verification codes,
@@ -109,7 +109,8 @@ Set `GIZMO_ADMIN_EMAIL` to the verified operator account, `GIZMO_ADMIN_USERNAME`
 to the independent login name, and `GIZMO_ADMIN_PASSWORD_HASH` to a Werkzeug
 password hash. These are private deployment configuration; no identity or password
 is preconfigured in the repository. Set `GIZMO_ADMIN_SLUG` to the single path
-segment following `/admin/` (default `operator`). Generic `/admin` stays closed.
+segment following `/admin/`, or leave it empty for the default `/admin` login.
+With a custom slug configured, the bare `/admin` route remains unavailable.
 
 Before upgrading an existing installation that previously used a fixed identity,
 set the operator email and existing URL slug in its server environment **before**

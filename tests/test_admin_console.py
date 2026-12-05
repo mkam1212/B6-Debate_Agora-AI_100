@@ -23,7 +23,7 @@ class AdminConsoleTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / 'db.sqlite'
-        self.app = create_app({'TESTING': True, 'DB_PATH': self.path, 'SECRET_KEY':'admin-test', 'URL_PREFIX':'/agora', 'AUTO_MIGRATE':True, 'RESEND_API_KEY':'test', 'RESEND_FROM_EMAIL':'test@example.com', 'PUBLIC_APP_URL':'https://agora.example.com'}, shell_variant='text')
+        self.app = create_app({'TESTING': True, 'DB_PATH': self.path, 'SECRET_KEY':'admin-test', 'URL_PREFIX':'/agora','ADMIN_SLUG':'operator', 'AUTO_MIGRATE':True, 'RESEND_API_KEY':'test', 'RESEND_FROM_EMAIL':'test@example.com', 'PUBLIC_APP_URL':'https://agora.example.com'}, shell_variant='text')
         self.app.config['ADMIN_EMAIL'] = 'operator@example.com'
         self.password_hash = generate_password_hash('test-password-123')
         self.admin = self.add_user('admin', 'operator@example.com', admin=True)

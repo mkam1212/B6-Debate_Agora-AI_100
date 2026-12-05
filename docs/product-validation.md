@@ -333,7 +333,7 @@ A synthetic transcript cannot establish that real people make better decisions o
 - Five lifetime referral recipients enforced by the backend across email and
   invite links; atomic batches, duplicate/failed-email retries, concurrent final
   slots and verified redemption tested. Historical rewards are preserved.
-- `/admin/operator` requires the exact approved admin account and server-side
+- `/admin` requires the exact approved admin account and server-side
   privilege; generic admin paths return 404. CSRF, self-lockout prevention,
   idempotent audited edits, safe exports and HTML escaping tested.
 - Suspension revokes sessions, blocks new sign-ins and host spending; blocking

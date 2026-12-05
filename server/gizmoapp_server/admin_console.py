@@ -208,7 +208,7 @@ def register_admin_routes(app):
             return datetime.fromtimestamp(value, UTC).strftime('%Y-%m-%d %H:%M UTC')
         return str(value or '—').replace('T', ' ')[:19]
 
-    @app.get(route)
+    @app.get(route, strict_slashes=False)
     def admin_console():
         user = admin_user()
         base = scoped_path(_public_prefix(), admin_path())

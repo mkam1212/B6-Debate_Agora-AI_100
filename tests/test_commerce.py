@@ -24,7 +24,7 @@ class CommerceTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)/'test.sqlite'
-        self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep','STRIPE_PORTAL_CONFIGURATION':'bpc_test'},shell_variant='text')
+        self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','ADMIN_SLUG':'operator','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep','STRIPE_PORTAL_CONFIGURATION':'bpc_test'},shell_variant='text')
         self.app.config['ADMIN_EMAIL'] = 'operator@example.com'
         self.app.config['DONATIONS_ENABLED'] = True
         for uid,email in [('alice','alice@example.com'),('bob','bob@example.com'),('admin','operator@example.com')]:

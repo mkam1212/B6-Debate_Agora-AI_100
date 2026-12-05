@@ -90,3 +90,24 @@ class AdminAuthTests(unittest.TestCase):
         self.assertEqual(c.get('/agora/admin/team-control/commerce').status_code,404)
         with self.assertRaises(ValueError):
             create_app({**dict(self.app.config),'ADMIN_SLUG':'../api'},shell_variant='text')
+
+    def test_default_admin_login_path_and_logout(self):
+        from server.gizmoapp_server import create_app
+        self.configure()
+        config=dict(self.app.config); config.pop('ADMIN_SLUG')
+        # Explicit blank is the documented fresh-install default.
+        self.app=create_app({**config,'ADMIN_SLUG':''},shell_variant='text')
+        c=self.app.test_client()
+        for path in ('/agora/admin','/agora/admin/'):
+            response=c.get(path)
+            self.assertEqual(response.status_code,401)
+            self.assertIn('data-login-url="/agora/admin/login"',response.text)
+        self.assertEqual(c.get('/agora/admin/operator').status_code,404)
+        with c.session_transaction(path='/agora/') as s: csrf=s['admin_login_csrf']
+        self.assertEqual(c.post('/agora/admin/login',data={'csrf':csrf,'username':'operator','password':'fictional-admin-password'}).status_code,200)
+        self.assertEqual(c.get('/agora/admin').status_code,200)
+        self.assertIn('href="/agora/admin"',c.get('/agora/admin/commerce').text)
+        with c.session_transaction(path='/agora/') as s: csrf=s['admin_login_csrf']
+        response=c.post('/agora/admin/logout',data={'csrf':csrf})
+        self.assertEqual(response.headers['Location'],'/agora/admin')
+        self.assertEqual(c.get('/agora/admin').status_code,401)

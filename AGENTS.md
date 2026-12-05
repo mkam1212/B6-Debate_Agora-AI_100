@@ -14,9 +14,9 @@ The school workspace runs a separately released, pinned frontend against this
 same backend. Keep existing account, debate, attachment and SSE contracts
 backward-compatible. Website-only pages/assets can evolve independently; do not
 require a school frontend update for server changes. Test old-client response
-shapes and errors before release. Administration is isolated at its configured `/admin/<slug>` path,
-requires the designated verified administrator account, and must never be made
-available through generic `/admin` routes or school client credentials.
+shapes and errors before release. Administration defaults to `/admin` and may use a configured `/admin/<slug>` path.
+It requires the designated verified administrator account and must never be made
+available through school client credentials.
 
 Run `make validate` with the project Python environment and Node.js available.
 Run targeted tests during implementation and the full validation before release.

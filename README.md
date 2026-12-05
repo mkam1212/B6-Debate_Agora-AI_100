@@ -27,8 +27,9 @@ webhook and feature flags. The integration code alone does not grant access to o
 provider accounts or production backend. Links to the official site are product
 links, not credentials.
 
-Administration defaults to `/admin/operator`; set `GIZMO_ADMIN_SLUG` to choose
-another single path segment under `/admin`. Generic `/admin` remains unavailable.
+Administration defaults to the login page at `/admin` (also `/admin/`). Leave
+`GIZMO_ADMIN_SLUG` empty for this default; set it only if you want a custom
+`/admin/<slug>` entry point. When a custom slug is configured, `/admin` is unavailable.
 The repository leaves `GIZMO_ADMIN_EMAIL`, `GIZMO_ADMIN_USERNAME` and
 `GIZMO_ADMIN_PASSWORD_HASH` empty. Without a configured operator email, no account
 can receive administrator access, even if a database grant exists.

@@ -77,7 +77,7 @@ class GizmoAppTestCase(unittest.TestCase):
         app = self.make_app(enabled_features=frozenset())
         client = app.test_client()
 
-        self.assertEqual(client.get("/admin/").status_code, 404)
+        self.assertEqual(client.get("/admin/").status_code, 401)
         response = client.post("/api/audio/analyze", json={"samples": [0], "sampleRate": 1})
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.content_type, "application/json")
@@ -249,7 +249,7 @@ class GizmoAppTestCase(unittest.TestCase):
         self.assertIn("event.preventDefault()", boot_source)
 
     def test_generic_admin_is_unavailable_even_when_legacy_feature_enabled(self):
-        app = self.make_app(enabled_features=frozenset({"admin"}))
+        app = self.make_app(enabled_features=frozenset({"admin"}), ADMIN_SLUG="operator")
         response = app.test_client().get("/admin/")
 
         self.assertEqual(response.status_code, 404)
