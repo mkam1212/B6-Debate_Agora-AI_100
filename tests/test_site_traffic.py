@@ -73,7 +73,7 @@ class SiteTrafficTests(unittest.TestCase):
         for headers in ({'User-Agent':'Googlebot'},{'User-Agent':'curl/8'},{'Purpose':'prefetch'},{'Sec-Purpose':'prefetch;prerender'},{'Sec-Fetch-Dest':'iframe'},{'DNT':'1'},{'Sec-GPC':'1'}):
             response=self.visit(**headers)
             self.assertNotIn(COOKIE,str(response.headers.getlist('Set-Cookie')))
-        for path in ('/agora/healthz','/agora/readyz','/agora/app/text/commerce.js','/agora/admin/guolinn','/agora/api/account/session','/agora/unknown-page'):
+        for path in ('/agora/healthz','/agora/readyz','/agora/app/text/commerce.js','/agora/admin/operator','/agora/api/account/session','/agora/unknown-page'):
             response=self.visit(path);response.close()
         self.client.head('/agora/',headers=self.headers)
         self.assertEqual(self.totals()['views']['total'],0)

@@ -24,8 +24,9 @@ class AdminConsoleTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / 'db.sqlite'
         self.app = create_app({'TESTING': True, 'DB_PATH': self.path, 'SECRET_KEY':'admin-test', 'URL_PREFIX':'/agora', 'AUTO_MIGRATE':True, 'RESEND_API_KEY':'test', 'RESEND_FROM_EMAIL':'test@example.com', 'PUBLIC_APP_URL':'https://agora.example.com'}, shell_variant='text')
+        self.app.config['ADMIN_EMAIL'] = 'operator@example.com'
         self.password_hash = generate_password_hash('test-password-123')
-        self.admin = self.add_user('admin', 'guolinn@student.ubc.ca', admin=True)
+        self.admin = self.add_user('admin', 'operator@example.com', admin=True)
         self.member = self.add_user('member', 'member@example.com')
         self.other = self.add_user('other', 'other@example.com')
         self.client = self.login(self.admin)
@@ -53,7 +54,7 @@ class AdminConsoleTests(unittest.TestCase):
         return client
 
     def action(self, action, target, client=None, **extra):
-        return (client or self.client).post('/agora/admin/guolinn/actions', data={'action':action,'target':target,'csrf':'test-csrf','operation':secrets.token_hex(16),'reason':'Test operation',**extra})
+        return (client or self.client).post('/agora/admin/operator/actions', data={'action':action,'target':target,'csrf':'test-csrf','operation':secrets.token_hex(16),'reason':'Test operation',**extra})
 
     def sql(self, sql, args=()):
         with sqlite3.connect(self.path) as db:
@@ -63,25 +64,25 @@ class AdminConsoleTests(unittest.TestCase):
         anonymous = self.app.test_client()
         for p in ['/agora/admin','/agora/admin/','/agora/admin/elsewhere']:
             self.assertEqual(self.client.get(p).status_code,404)
-        self.assertEqual(anonymous.get('/agora/admin/guolinn').status_code,401)
+        self.assertEqual(anonymous.get('/agora/admin/operator').status_code,401)
         member = self.login(self.member)
-        for p in ['/agora/admin/guolinn','/agora/admin/guolinn/export/user/member','/agora/admin/guolinn/export/conversation/'+self.sid,'/agora/admin/guolinn/attachments/none']:
+        for p in ['/agora/admin/operator','/agora/admin/operator/export/user/member','/agora/admin/operator/export/conversation/'+self.sid,'/agora/admin/operator/attachments/none']:
             self.assertEqual(member.get(p).status_code,404)
         self.assertEqual(self.action('suspend','other',client=member).status_code,404)
         self.sql('INSERT INTO account_admins VALUES (?)', (self.member,))
-        self.assertEqual(member.get('/agora/admin/guolinn').status_code,404)
+        self.assertEqual(member.get('/agora/admin/operator').status_code,404)
         self.sql('DELETE FROM account_admins WHERE user_id=?', (self.admin,))
-        self.assertEqual(self.client.get('/agora/admin/guolinn').status_code,404)
+        self.assertEqual(self.client.get('/agora/admin/operator').status_code,404)
 
     def test_pages_escape_content_and_exports_never_include_auth_secrets(self):
         for suffix in ['', '?view=conversations','?view=requests','?view=usage','?view=audit','?user=member','?conversation='+self.sid]:
-            response = self.client.get('/agora/admin/guolinn'+suffix)
+            response = self.client.get('/agora/admin/operator'+suffix)
             self.assertEqual(response.status_code,200,response.text[:200])
             self.assertIn('no-store',response.headers['Cache-Control'])
             self.assertEqual(response.headers['X-Frame-Options'],'DENY')
             self.assertNotIn('<script>private question</script>',response.text)
 
-        result = self.client.get('/agora/admin/guolinn/export/user/member')
+        result = self.client.get('/agora/admin/operator/export/user/member')
         self.assertEqual(result.status_code,200)
         for text in ['password_hash','token_hash','invite_code','payload_json', self.password_hash]:
             self.assertNotIn(text,result.text)
@@ -89,7 +90,7 @@ class AdminConsoleTests(unittest.TestCase):
         self.assertIn('attachment',result.headers['Content-Disposition'])
 
     def test_live_traffic_counts_require_exact_administrator(self):
-        endpoint='/agora/admin/guolinn/traffic'
+        endpoint='/agora/admin/operator/traffic'
         anonymous=self.app.test_client()
         self.assertEqual(anonymous.get(endpoint).status_code,404)
         self.assertEqual(anonymous.get(endpoint,headers={'Authorization':'Bearer school-fixture'}).status_code,404)
@@ -105,7 +106,7 @@ class AdminConsoleTests(unittest.TestCase):
         self.assertIn('no-store',response.headers['Cache-Control'])
         self.assertEqual(response.headers['X-Frame-Options'],'DENY')
         self.assertNotIn('email',response.text)
-        page=self.client.get('/agora/admin/guolinn')
+        page=self.client.get('/agora/admin/operator')
         self.assertIn('https://agora.example.com/agora/?source=qr',page.text)
 
     def test_csrf_self_lockout_and_invalid_actions_are_rejected(self):
@@ -172,11 +173,11 @@ class AdminConsoleTests(unittest.TestCase):
         self.assertEqual(self.sql('SELECT payer_id,input_tokens,output_tokens FROM model_usage'),[('member',123,45),('member',None,None)])
 
     def test_search_and_pagination(self):
-        response=self.client.get('/agora/admin/guolinn?q=member')
+        response=self.client.get('/agora/admin/operator?q=member')
         self.assertIn('member@example.com',response.text)
         self.assertNotIn('other@example.com',response.text)
         for path in ['?offset=-1','?offset=nope','?view=unknown']:
-            self.assertIn(self.client.get('/agora/admin/guolinn'+path).status_code,(400,404))
+            self.assertIn(self.client.get('/agora/admin/operator'+path).status_code,(400,404))
 
     def send_invites(self, client, emails):
         return client.post('/agora/api/account/invites',json={'emails':emails},headers={'X-CSRF-Token':'test-csrf'})

@@ -45,10 +45,10 @@ class FirstSurveyTests(unittest.TestCase):
             self.assertEqual(self.post(answers=answers).status_code,400)
         self.assertEqual(self.post(comment='x'*2001).status_code,400)
         self.assertEqual(self.post().status_code,200)
-        r=self.client.get('/agora/admin/guolinn?view=surveys')
+        r=self.client.get('/agora/admin/operator?view=surveys')
         self.assertEqual(r.status_code,200)
         self.assertIn('&lt;script&gt;Not for me.&lt;/script&gt;',r.text)
-        self.assertEqual(self.login(self.other).get('/agora/admin/guolinn?view=surveys').status_code,404)
+        self.assertEqual(self.login(self.other).get('/agora/admin/operator?view=surveys').status_code,404)
 
     def test_concurrent_submissions_cannot_double_reward(self):
         self.eligible();clients=[self.login(self.member),self.login(self.member)]

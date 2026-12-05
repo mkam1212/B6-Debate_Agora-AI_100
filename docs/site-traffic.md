@@ -1,7 +1,7 @@
 # Website visits and registration counts
 
-Admin-only reporting is embedded at `/admin/guolinn` and refreshed from
-`/admin/guolinn/traffic` every 30 seconds while visible. Both require the existing
+Admin-only reporting is embedded at `/admin/operator` and refreshed from
+`/admin/operator/traffic` every 30 seconds while visible. Both require the existing
 designated verified administrator. School credentials do not grant access;
 generic `/admin` routes remain unavailable.
 

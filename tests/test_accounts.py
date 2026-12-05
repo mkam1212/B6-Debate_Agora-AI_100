@@ -33,7 +33,7 @@ class AccountTests(unittest.TestCase):
         return (client or self.client).open(f"/agora/api/account/{path}", method=method, json=data or {}, headers={"X-CSRF-Token": csrf or self.csrf})
 
     def register(self, email="person@example.com", avatar_color=None):
-        data = {"purpose": "register", "email": email, "name": "Guolinn", "password": "test-password-123"}
+        data = {"purpose": "register", "email": email, "name": "Alex", "password": "test-password-123"}
         if avatar_color is not None:
             data["avatarColor"] = avatar_color
         response = self.call("verification", data)
@@ -106,7 +106,7 @@ class AccountTests(unittest.TestCase):
         response, _, _ = self.register(avatar_color="#8260A4")
         self.assertEqual(response.json["user"]["avatarColor"], "#2563eb")
         self.assertEqual(self.sql("SELECT avatar_color FROM account_users")[0][0], "#2563eb")
-        response = self.call("profile", {"name": "Guolinn", "avatarColor": "#8260A4"}, "PATCH")
+        response = self.call("profile", {"name": "Alex", "avatarColor": "#8260A4"}, "PATCH")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["user"]["avatarColor"], "#8260a4")
         self.assertEqual(self.sql("SELECT avatar_color FROM account_users")[0][0], "#8260a4")
@@ -131,7 +131,7 @@ class AccountTests(unittest.TestCase):
         self.register()
         response = self.call("profile", {"name": "Unwanted change", "avatarColor": "url(https://example.com)"}, "PATCH")
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.client.get("/agora/api/account/session").json["user"]["name"], "Guolinn")
+        self.assertEqual(self.client.get("/agora/api/account/session").json["user"]["name"], "Alex")
 
     def test_email_changes_only_after_code_and_requires_same_account(self):
         self.register()

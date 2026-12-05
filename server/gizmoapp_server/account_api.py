@@ -73,11 +73,13 @@ def current_user():
     ).fetchone()
 
 
-CREDIT_REVIEWER_EMAIL = "guolinn@student.ubc.ca"
+def designated_admin_email():
+    return current_app.config.get("ADMIN_EMAIL", "").strip().casefold()
 
 
 def is_credit_reviewer(user):
-    return bool(user and user["email"].casefold() == CREDIT_REVIEWER_EMAIL
+    email = designated_admin_email()
+    return bool(email and user and user["email"].casefold() == email
                 and get_db().execute("SELECT 1 FROM account_admins WHERE user_id=?", (user["id"],)).fetchone())
 
 

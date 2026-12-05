@@ -29,6 +29,7 @@ class ProductReadinessTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.app = create_app({"TESTING": True, "AUTO_MIGRATE": True, "DB_PATH": Path(self.temp.name) / "test.db",
                                "SECRET_KEY": "product-fixture", "URL_PREFIX": "", "ACCOUNT_STARTER_REPLIES": 10}, shell_variant="text")
+        self.app.config['ADMIN_EMAIL'] = 'operator@example.com'
         self.owner, self.other = authenticated_client(self.app), authenticated_client(self.app)
         self.guest = self.app.test_client()
         self.user_id = self.owner.get('/api/account/session').json['user']['id']
@@ -228,7 +229,7 @@ class ProductReadinessTests(unittest.TestCase):
     def test_review_is_admin_only_and_repeated_submission_cannot_double_grant(self):
         self.assertEqual(self.owner.get('/api/account/credit-requests').status_code, 404)
         with self.app.app_context():
-            get_db().execute('UPDATE account_users SET email=? WHERE id=?', ('guolinn@student.ubc.ca', self.other_id))
+            get_db().execute('UPDATE account_users SET email=? WHERE id=?', ('operator@example.com', self.other_id))
             get_db().execute('INSERT INTO account_admins VALUES (?)', (self.other_id,))
             get_db().execute('INSERT INTO account_credit_requests(id,user_id,created_at) VALUES (?,?,?)', ('a' * 32, self.user_id, int(time.time())))
             get_db().commit()
@@ -242,7 +243,7 @@ class ProductReadinessTests(unittest.TestCase):
     def test_reviewer_can_choose_custom_amount_with_validation_and_exactly_once_credit(self):
         with self.app.app_context():
             connection = get_db()
-            connection.execute('UPDATE account_users SET email=? WHERE id=?', ('guolinn@student.ubc.ca', self.other_id))
+            connection.execute('UPDATE account_users SET email=? WHERE id=?', ('operator@example.com', self.other_id))
             connection.execute('INSERT INTO account_admins VALUES (?)', (self.other_id,))
             connection.execute('UPDATE account_wallets SET balance=0 WHERE user_id=?', (self.user_id,))
             connection.commit()

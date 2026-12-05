@@ -91,8 +91,7 @@ def main() -> None:
 
     if args.command == "grant-admin":
         from gizmoapp_server.db import get_db, WRITE_LOCK
-        from gizmoapp_server.account_api import CREDIT_REVIEWER_EMAIL
-        if args.email.strip().casefold() != CREDIT_REVIEWER_EMAIL:
+        if not app.config.get("ADMIN_EMAIL") or args.email.strip().casefold() != app.config["ADMIN_EMAIL"].strip().casefold():
             parser.error("Credit review is restricted to the designated operator account.")
         with app.app_context(), WRITE_LOCK:
             connection = get_db()

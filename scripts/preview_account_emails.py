@@ -22,7 +22,7 @@ def main():
                           "PUBLIC_APP_URL": "https://debate-agora.beringtech.com"}, shell_variant="text")
         with app.app_context():
             messages = {purpose: verification_email_content("583294", purpose) for purpose in ("register", "email", "reset")}
-            messages["invite"] = invitation_email_content("Guolinn", "https://debate-agora.beringtech.com/?invite=design-preview", 100)
+            messages["invite"] = invitation_email_content("Alex", "https://debate-agora.beringtech.com/?invite=design-preview", 100)
         for name, message in messages.items():
             preview = message["html"]
             for attachment in message["attachments"]:

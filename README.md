@@ -27,16 +27,18 @@ webhook and feature flags. The integration code alone does not grant access to o
 provider accounts or production backend. Links to the official site are product
 links, not credentials.
 
-Administration is available only at `/admin/guolinn`; generic `/admin` is not an
-entry point. The current operator email and default username are identifiers, not
-pre-created accounts or passwords. Register and verify the designated operator,
-then explicitly grant its privilege using the command documented below. An
-independent administrator login additionally requires `GIZMO_ADMIN_USERNAME` and a
-Werkzeug password hash in `GIZMO_ADMIN_PASSWORD_HASH`, configured privately on the
-server. Do not commit either a real password or its hash. The repository has no
-working default administrator password. This project currently restricts the
-operator to the designated email in `account_api.py`; a separate installation must
-review that operator policy before assigning its own administrator.
+Administration defaults to `/admin/operator`; set `GIZMO_ADMIN_SLUG` to choose
+another single path segment under `/admin`. Generic `/admin` remains unavailable.
+The repository leaves `GIZMO_ADMIN_EMAIL`, `GIZMO_ADMIN_USERNAME` and
+`GIZMO_ADMIN_PASSWORD_HASH` empty. Without a configured operator email, no account
+can receive administrator access, even if a database grant exists.
+
+To initialize your own installation, configure the operator email privately,
+register and verify that account, then run `grant-admin` as documented below.
+Set your administrator username and a Werkzeug password hash for the independent
+website-only login. Never commit a real password or its hash. No administrator
+account, password or grant is created automatically. Changing the configured
+operator email also invalidates independent administrator sessions.
 
 Keep `.env`, private keys, databases, backups, logs and local exports outside Git.
 Production services read their private configuration and persistent data on the
@@ -154,10 +156,10 @@ Tool failures before text fall back to a short reply that explicitly says online
 
 Initial allowance is 50 replies; a verified referral adds 100 replies to each account. There is no automatic daily refill. At zero, the discussion automatically pauses; Usage offers a text action to request more replies and keeps reading available. Requests are account-scoped and idempotent. Review grants are transactional and exactly once; ordinary users cannot list or approve requests. A completed reply, its saved closing/pause state, and the charge now commit in one SQLite transaction before the response acknowledges success. Failed/interrupted unsaved replies refund their reservation. A paid reply survives a lost completion event or browser refresh; the client attempts recovery before offering Retry. Late draft saves preserve committed replies, and only revisions created by those server appends may be rebased automatically; other tabs’ edits still conflict. A session may hold only one running reservation, including coordinator selection, preventing duplicate calls from concurrent tabs.
 
-Credit review is restricted to the verified `guolinn@student.ubc.ca` account, including server-side authorization. Enable that account on the server:
+Credit review requires both the verified account matching `GIZMO_ADMIN_EMAIL` and an explicit database grant. Set that environment variable to your own operator email first, then enable the same account (the address below is fictional):
 
 ```sh
-.venv/bin/python server/manage.py grant-admin --email guolinn@student.ubc.ca --shell text
+.venv/bin/python server/manage.py grant-admin --email operator@example.com --shell text
 ```
 
 The operator can then use Profile → Reply requests to choose a grant of 1–1000 replies (50 initially selected) or decline. The server-only commands `credit-requests` and `review-credit-request REQUEST_ID --replies 137 --shell text` provide the same review flow. No administrator privileges are assigned automatically. Keep the same database environment as the running server when using these commands.

@@ -1,16 +1,24 @@
 """Website-only administrator login; ordinary account sessions are not admin grants."""
 import hashlib
 import hmac
+import re
 import secrets
 import time
 
 from flask import abort, current_app, jsonify, redirect, request, session
 from werkzeug.security import check_password_hash
 
-from .account_api import AccountError, CREDIT_REVIEWER_EMAIL, _digest, _rate_limit, current_user, is_credit_reviewer
+from .account_api import AccountError, designated_admin_email, _digest, _rate_limit, current_user, is_credit_reviewer
 from .config import scoped_path
 from .db import WRITE_LOCK, get_db
 from .views import _public_prefix
+
+
+def admin_path(config=None):
+    slug = (config if config is not None else current_app.config).get('ADMIN_SLUG', 'operator')
+    if not isinstance(slug, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', slug):
+        raise ValueError('GIZMO_ADMIN_SLUG must be a single lowercase name (letters, digits or hyphens).')
+    return 'admin/' + slug
 
 
 def enabled():
@@ -18,7 +26,7 @@ def enabled():
 
 
 def credential_version():
-    return hashlib.sha256((current_app.config.get('ADMIN_USERNAME', '') + ':' + current_app.config.get('ADMIN_PASSWORD_HASH', '')).encode()).hexdigest()
+    return hashlib.sha256((designated_admin_email() + ':' + current_app.config.get('ADMIN_USERNAME', '') + ':' + current_app.config.get('ADMIN_PASSWORD_HASH', '')).encode()).hexdigest()
 
 
 def admin_user():
@@ -39,7 +47,7 @@ def _csrf():
 
 
 def register_admin_auth(app):
-    route = scoped_path(app.config['URL_PREFIX'], 'admin/guolinn')
+    route = scoped_path(app.config['URL_PREFIX'], admin_path(app.config))
 
     @app.post(route + '/login')
     def admin_login():
@@ -55,8 +63,8 @@ def register_admin_auth(app):
         password_ok = check_password_hash(app.config['ADMIN_PASSWORD_HASH'], password)
         username_ok = hmac.compare_digest(username.encode(), app.config['ADMIN_USERNAME'].encode())
         db = get_db()
-        user = db.execute('SELECT * FROM account_users WHERE lower(email)=? AND suspended=0', (CREDIT_REVIEWER_EMAIL,)).fetchone()
-        if not password_ok or not username_ok or not is_credit_reviewer(user):
+        user = db.execute('SELECT * FROM account_users WHERE lower(email)=? AND suspended=0', (designated_admin_email(),)).fetchone()
+        if not app.config['ADMIN_USERNAME'] or not password_ok or not username_ok or not is_credit_reviewer(user):
             raise AccountError('Incorrect username or password.', 401)
         token = secrets.token_urlsafe(32)
         with WRITE_LOCK:
@@ -86,4 +94,4 @@ def register_admin_auth(app):
                 db.execute('DELETE FROM account_sessions WHERE token_hash=?', (_digest(token),))
                 db.commit()
         session.pop('admin_login_csrf', None)
-        return redirect(scoped_path(_public_prefix(), 'admin/guolinn'))
+        return redirect(scoped_path(_public_prefix(), admin_path()))

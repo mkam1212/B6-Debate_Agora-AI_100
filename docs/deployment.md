@@ -82,8 +82,8 @@ The school frontend is independently released. Keep the existing `/api/account/*
 `/api/debate/*`, attachments and SSE payloads compatible; this release requires no
 school code, login or storage changes. Admin assets are served separately.
 
-`/admin` and `/admin/` return 404. `/admin/guolinn` offers a sign-in screen and
-requires both the verified `guolinn@student.ubc.ca` account and its existing
+`/admin` and `/admin/` return 404. `/admin/operator` offers a sign-in screen and
+requires both the verified account configured in `GIZMO_ADMIN_EMAIL` and its existing
 `account_admins` record. A hidden URL is not the authorization boundary. Business
 exports exclude password hashes, authentication sessions, verification codes,
 provider credentials and invitation bearer tokens. Each administrative change
@@ -102,3 +102,17 @@ conversation invitations do not grant referral rewards and remain separate.
 Model usage displays provider counts only; missing counts are marked unavailable.
 Historical token usage cannot be recovered. Reply balances and the debit ledger
 remain the authoritative product allowance, independently of model token counts.
+
+### Configurable operator identity
+
+Set `GIZMO_ADMIN_EMAIL` to the verified operator account, `GIZMO_ADMIN_USERNAME`
+to the independent login name, and `GIZMO_ADMIN_PASSWORD_HASH` to a Werkzeug
+password hash. These are private deployment configuration; no identity or password
+is preconfigured in the repository. Set `GIZMO_ADMIN_SLUG` to the single path
+segment following `/admin/` (default `operator`). Generic `/admin` stays closed.
+
+Before upgrading an existing installation that previously used a fixed identity,
+set the operator email and existing URL slug in its server environment **before**
+restarting with the new code. Preserve the existing username and password hash.
+The account/grant, audit history and school API response formats are unchanged.
+No database migration or administrator reseeding is needed for this change.

@@ -60,11 +60,11 @@ class AccountEmailDesignTests(unittest.TestCase):
 
     def test_invitation_preserves_referral_url_dynamic_reward_and_plain_text(self):
         url = "https://agora.example.com/agora/?invite=abc_123&campaign=friend"
-        message = invitation_email_content("Guolinn", url, 45)
+        message = invitation_email_content("Alex", url, 45)
         parsed = EmailDocument(message["html"])
         self.assertEqual(parsed.links.count(url), 2)
         self.assertIn("45 extra AI replies.", parsed.text)
-        self.assertIn("Guolinn", parsed.text)
+        self.assertIn("Alex", parsed.text)
         self.assertIn("Join Debate Agora", parsed.text)
         self.assertIn(url, message["text"])
         self.assertIn("45 extra AI replies", message["text"])

@@ -16,7 +16,7 @@ from .db import WRITE_LOCK, get_db
 from .debate_sessions import fetch_session
 from .views import _public_prefix
 from .site_traffic import traffic_summary
-from .admin_auth import admin_user, register_admin_auth
+from .admin_auth import admin_user, admin_path, register_admin_auth
 
 PAGE_SIZE = 50
 
@@ -190,7 +190,7 @@ def apply_action(actor, data):
 def register_admin_routes(app):
     register_admin_auth(app)
     prefix = app.config['URL_PREFIX']
-    route = scoped_path(prefix, 'admin/guolinn')
+    route = scoped_path(prefix, admin_path(app.config))
 
     @app.after_request
     def protect_admin_response(response):
@@ -211,7 +211,7 @@ def register_admin_routes(app):
     @app.get(route)
     def admin_console():
         user = admin_user()
-        base = scoped_path(_public_prefix(), 'admin/guolinn')
+        base = scoped_path(_public_prefix(), admin_path())
         assets = scoped_path(_public_prefix(), 'app/admin/')
         if user and not is_credit_reviewer(user):
             abort(404)

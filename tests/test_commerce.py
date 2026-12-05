@@ -25,8 +25,9 @@ class CommerceTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)/'test.sqlite'
         self.app=create_app({'TESTING':True,'DB_PATH':self.path,'SECRET_KEY':'fictional-test','URL_PREFIX':'/agora','AUTO_MIGRATE':True,'PUBLIC_APP_URL':'https://agora.example.com','RESEND_API_KEY':'test-mock','RESEND_FROM_EMAIL':'test@example.com','BILLING_ENABLED':True,'STRIPE_SECRET_KEY':'sk_test_mock','STRIPE_WEBHOOK_SECRET':'whsec_mock','STRIPE_PRICE_SPARK':'price_spark','STRIPE_PRICE_EXPLORE':'price_explore','STRIPE_PRICE_DEEP_DIVE':'price_deep','STRIPE_PORTAL_CONFIGURATION':'bpc_test'},shell_variant='text')
+        self.app.config['ADMIN_EMAIL'] = 'operator@example.com'
         self.app.config['DONATIONS_ENABLED'] = True
-        for uid,email in [('alice','alice@example.com'),('bob','bob@example.com'),('admin','guolinn@student.ubc.ca')]:
+        for uid,email in [('alice','alice@example.com'),('bob','bob@example.com'),('admin','operator@example.com')]:
             with self.app.app_context():
                 db=get_db(); db.execute('INSERT INTO account_users(id,name,email,password_hash,created_at) VALUES (?,?,?,?,?)',(uid,uid,email,'unused',int(time.time())))
                 ensure_wallet(db,uid)
@@ -380,10 +381,10 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual((saved['kind'],saved['label'],saved['claimCode']),('candy','Something sweet','DA-OLD'))
         self.assertEqual(self.spin().json['result'],saved)
         data={'action':'fulfill','entry':'old-claim','reason':'Historical claim collected','operation':secrets.token_hex(16)}
-        self.assertEqual(self.post('admin/guolinn/commerce',data,self.admin).status_code,200)
+        self.assertEqual(self.post('admin/operator/commerce',data,self.admin).status_code,200)
         self.assertTrue(self.client.get('/agora/api/giveaway').json['result']['fulfilled'])
         body=self.settings();body['prizes'].append({'id':'candy','weight':350,'stock':100})
-        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,400)
+        self.assertEqual(self.post('admin/operator/commerce',body,self.admin).status_code,400)
         self.assertEqual(self.balance(),50)
 
     def test_concurrent_draws_never_duplicate_entry_or_cash_inventory(self):
@@ -406,7 +407,7 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(self.post('api/giveaway/claim',{'email':'payout@example.com'}).status_code,200)
         own=self.client.get('/agora/api/giveaway');self.assertTrue(own.json['result']['contactSaved']);self.assertNotIn('payout@example.com',own.text)
         self.assertIsNone(self.other.get('/agora/api/giveaway').json['result'])
-        self.assertIn('payout@example.com',self.admin.get('/agora/admin/guolinn/commerce').text)
+        self.assertIn('payout@example.com',self.admin.get('/agora/admin/operator/commerce').text)
 
     def test_initial_odds_sold_out_rescaling_and_gift_reward(self):
         info=self.client.get('/agora/api/giveaway').json
@@ -423,15 +424,15 @@ class CommerceTests(unittest.TestCase):
         return {'action':'settings','revision':self.revision,'thanksPercent':20,'maxEntries':300,'enabled':True,'reason':'Fictional adjustment','operation':secrets.token_hex(16),'prizes':[{'id':row[0],'weight':row[1],'stock':row[2]} for row in self.sql('SELECT id,weight,stock FROM giveaway_prizes WHERE retired=0')]}
 
     def test_admin_permissions_stock_rules_and_audit(self):
-        for path in ('/agora/admin','/agora/admin/commerce','/agora/admin/guolinn/commerce'):
+        for path in ('/agora/admin','/agora/admin/commerce','/agora/admin/operator/commerce'):
             self.assertEqual(self.client.get(path).status_code,404)
-        self.assertEqual(self.admin.get('/agora/admin/guolinn/commerce').status_code,200)
+        self.assertEqual(self.admin.get('/agora/admin/operator/commerce').status_code,200)
         body=self.settings();body['prizes'][0]['stock']=2
-        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,400)
+        self.assertEqual(self.post('admin/operator/commerce',body,self.admin).status_code,400)
         body=self.settings();body['prizes'][0]['id']=[]
-        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,400)
-        body=self.settings();self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,200)
-        self.assertEqual(self.post('admin/guolinn/commerce',body,self.admin).status_code,409)
+        self.assertEqual(self.post('admin/operator/commerce',body,self.admin).status_code,400)
+        body=self.settings();self.assertEqual(self.post('admin/operator/commerce',body,self.admin).status_code,200)
+        self.assertEqual(self.post('admin/operator/commerce',body,self.admin).status_code,409)
         info=self.client.get('/agora/api/giveaway').json
         self.assertEqual(info['thanksPercent'],20);self.assertAlmostEqual(sum(p['probability'] for p in info['prizes']),80,places=3)
         self.assertEqual(self.sql("SELECT COUNT(*) FROM admin_audit WHERE action='commerce_settings'"),[(1,)])
@@ -440,9 +441,9 @@ class CommerceTests(unittest.TestCase):
         self.open_event()
         with patch('server.gizmoapp_server.giveaway.secrets.randbelow',side_effect=[99,0]):entry=self.spin().json['result']['id']
         data={'action':'fulfill','entry':entry,'reason':'Manually paid in fictional test','operation':secrets.token_hex(16)}
-        self.assertEqual(self.post('admin/guolinn/commerce',data,self.admin).status_code,400)
+        self.assertEqual(self.post('admin/operator/commerce',data,self.admin).status_code,400)
         self.post('api/giveaway/claim',{'email':'payout@example.com'})
-        self.assertEqual(self.post('admin/guolinn/commerce',data,self.admin).status_code,200)
+        self.assertEqual(self.post('admin/operator/commerce',data,self.admin).status_code,200)
         self.assertEqual(self.post('api/giveaway/claim',{'email':'other@example.com'}).status_code,409)
 
     def test_mail_outbox_retries_same_content_once_and_branded_templates(self):

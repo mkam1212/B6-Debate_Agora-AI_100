@@ -13,6 +13,7 @@ from .db import get_db, WRITE_LOCK
 from .config import scoped_path
 from .views import _public_prefix
 from .admin_console import _require_admin, _audit
+from .admin_auth import admin_path
 
 EVENT_ID='launch-2026-12-04'
 TZ=ZoneInfo('America/Vancouver')
@@ -133,7 +134,7 @@ def register_giveaway_routes(app):
             db.commit()
         return jsonify(saved=True)
 
-    admin=scoped_path(prefix,'admin/guolinn/commerce')
+    admin=scoped_path(prefix,admin_path(app.config)+'/commerce')
 
     @app.get(admin)
     def commerce_admin():
@@ -148,7 +149,7 @@ def register_giveaway_routes(app):
         entries=[dict(r) for r in db.execute('SELECT e.id,e.claim_code,e.contact_email,e.fulfilled_at,e.created_at,u.name,u.email,p.label,p.kind FROM giveaway_entries e JOIN account_users u ON u.id=e.user_id LEFT JOIN giveaway_prizes p ON p.id=e.prize_id ORDER BY e.created_at DESC LIMIT 300')]
         subscriptions=[dict(r) for r in db.execute('SELECT s.*,u.name,u.email FROM billing_subscriptions s JOIN account_users u ON u.id=s.user_id ORDER BY s.updated_at DESC LIMIT 100')]
         donations=[dict(r) for r in db.execute("SELECT o.amount,o.created_at,u.name FROM billing_orders o JOIN account_users u ON u.id=o.user_id WHERE o.kind='donation' AND o.state='paid' ORDER BY o.created_at DESC LIMIT 100")]
-        return render_template('commerce_admin.html',base=scoped_path(_public_prefix()),csrf=session['csrf'],event=event,prizes=prizes,entries=entries,chances=probabilities(event,prizes),subscriptions=subscriptions,donations=donations,operation=secrets.token_hex(16))
+        return render_template('commerce_admin.html',admin_base=scoped_path(_public_prefix(),admin_path()),base=scoped_path(_public_prefix()),csrf=session['csrf'],event=event,prizes=prizes,entries=entries,chances=probabilities(event,prizes),subscriptions=subscriptions,donations=donations,operation=secrets.token_hex(16))
 
     @app.post(admin)
     def commerce_admin_action():
