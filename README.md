@@ -8,6 +8,40 @@ Debate Agora lets users ask questions and watch AI participants debate them from
 
 The live application runs on AWS Lightsail behind Nginx and Cloudflare, with HTTPS, streamed replies, verified email accounts, and persistent conversations. New accounts start with 50 AI replies; an eligible invitation adds 100 replies to each person after the new user verifies their email. See the [production deployment notes](docs/deployment.md) for configuration and maintenance.
 
+## What is included in this repository
+
+This repository contains application source, local UI assets, database migrations,
+deployment templates and tests with fictional fixtures. It does **not** contain the
+production database, registered accounts, conversations, balances, survey responses,
+payment records, administrator password or live provider credentials.
+
+A fresh database starts with no users and no administrator grants. The built-in
+example conversation and default product/prize definitions are sample content and
+configuration, not production user data. Tests create their own temporary accounts;
+these are never seeded into a normal installation.
+
+For an independent installation, copy `.env.example` to an untracked `.env` and
+supply your own AI provider, Resend sender/API key, session secret and public URL.
+Stripe payments stay disabled until you configure your own Stripe keys, prices,
+webhook and feature flags. The integration code alone does not grant access to our
+provider accounts or production backend. Links to the official site are product
+links, not credentials.
+
+Administration is available only at `/admin/guolinn`; generic `/admin` is not an
+entry point. The current operator email and default username are identifiers, not
+pre-created accounts or passwords. Register and verify the designated operator,
+then explicitly grant its privilege using the command documented below. An
+independent administrator login additionally requires `GIZMO_ADMIN_USERNAME` and a
+Werkzeug password hash in `GIZMO_ADMIN_PASSWORD_HASH`, configured privately on the
+server. Do not commit either a real password or its hash. The repository has no
+working default administrator password. This project currently restricts the
+operator to the designated email in `account_api.py`; a separate installation must
+review that operator policy before assigning its own administrator.
+
+Keep `.env`, private keys, databases, backups, logs and local exports outside Git.
+Production services read their private configuration and persistent data on the
+server; cloning or updating this repository does not copy that data.
+
 ## The Problem
 
 When people ask an AI about a question or project idea, a single response can leave out important perspectives. Without someone to question the answer, it's hard to spot missing assumptions, consider other options, or judge whether the advice fits your situation. Debate Agora gives users several AI participants with different roles who discuss the question, so problems and alternatives surface before time is spent on a plan.

@@ -25,3 +25,8 @@ node_modules/
 /server/gizmoapp_server/static/app/text/assets/invite-pale-periwinkle-v4.webp
 /server/gizmoapp_server/static/app/text/assets/invite-periwinkle-banner-v3-email.jpg
 /server/gizmoapp_server/static/app/text/assets/invite-periwinkle-banner-v3.webp
+
+# Local exports and diagnostic bundles are not product source.
+/output/
+*.pem
+*.key
